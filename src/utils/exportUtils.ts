@@ -473,6 +473,8 @@ export function buildStandaloneHtml(
     .note-body ul[data-type="taskList"] { list-style: none; padding-left: 0.25rem; }
     .note-body ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5rem; margin: 0.3rem 0; }
     .note-body img { max-width: 100%; height: auto; border-radius: 6px; margin: 0.75rem 0; display: block; }
+    .note-body span[data-math-equation] { display: inline-block; vertical-align: middle; }
+    .note-body span[data-math-equation][data-display="block"] { display: block; width: 100%; text-align: center; margin: 0.85rem 0; }
     .note-divider { border: 0; border-top: 1px solid #cbd5e1; margin: 2.5rem 0; }
     @media print {
       body { margin: 0; max-width: none; }

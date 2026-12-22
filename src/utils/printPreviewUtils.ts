@@ -5,6 +5,10 @@ import {
   type ExportOptions,
   type HtmlExportSection,
 } from './exportUtils';
+import {
+  collectKatexCssFromDocument,
+  renderMathEquationsInHtml,
+} from './mathEquationUtils';
 
 const EXPORT_PREFS_STORAGE_KEY = 'localnote-export-prefs';
 
@@ -56,15 +60,20 @@ export function buildCleanPrintDocumentHtml(
   section: HtmlExportSection,
   options: Pick<ExportOptions, 'includeDivider' | 'includeMeta'>,
 ): string {
+  const sanitizedHtml = sanitizeHtmlForPreview(section.contentHtml);
+  const hasEquations = sanitizedHtml.includes('data-math-equation');
   const safeSection: HtmlExportSection = {
     ...section,
-    contentHtml: sanitizeHtmlForPreview(section.contentHtml),
+    contentHtml: hasEquations
+      ? renderMathEquationsInHtml(sanitizedHtml)
+      : sanitizedHtml,
   };
   const base = buildStandaloneHtml(safeSection.title || 'Untitled Note', [safeSection], {
     includeDivider: options.includeDivider,
     includeMeta: options.includeMeta,
     pageBreakBetweenNotes: false,
   });
+  const katexCss = hasEquations ? collectKatexCssFromDocument() : '';
 
   const extraPrintCss = `
     html, body { background: #ffffff !important; color: #111827 !important; }
@@ -77,6 +86,11 @@ export function buildCleanPrintDocumentHtml(
     .note-body ul[data-type="taskList"] li > div { flex: 1; }
     .note-body ul[data-type="taskList"] li > div > p { margin: 0; }
     .note-body hr { border: 0; border-top: 1px solid #cbd5e1; margin: 1rem 0; }
+    .note-body .ln-math-equation { display: inline-block; vertical-align: middle; }
+    .note-body .ln-math-equation.ln-math-block { display: block; width: 100%; text-align: center; margin: 0.85rem 0; }
+    .note-body .ln-math-equation .katex { color: #111827; font-size: 1.05em; }
+    .note-body .ln-math-equation .katex-display { margin: 0; }
+    ${katexCss}
     @page { size: A4; margin: 16mm; }
     @media print {
       body { margin: 0 !important; padding: 0 !important; max-width: none !important; }

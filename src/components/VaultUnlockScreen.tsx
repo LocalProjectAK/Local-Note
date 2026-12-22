@@ -1,6 +1,7 @@
 import {useState} from 'react';
-import {Eye, EyeOff, Lock, Moon, Sun} from 'lucide-react';
+import {Lock, Moon, Sun} from 'lucide-react';
 import type {ThemeMode} from '../types/notebook';
+import {LocalSecretInput} from './LocalSecretInput';
 
 interface VaultUnlockScreenProps {
   theme: ThemeMode;
@@ -18,8 +19,8 @@ export function VaultUnlockScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
+    if (busy) return;
     if (!passphrase) {
       setError('Enter your passphrase or PIN to unlock.');
       return;
@@ -78,7 +79,7 @@ export function VaultUnlockScreen({
             Enter your passphrase or PIN to decrypt in memory.
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <div className="mt-5 space-y-4">
             <div>
               <label
                 htmlFor="vault-unlock-input"
@@ -86,33 +87,22 @@ export function VaultUnlockScreen({
               >
                 Passphrase or PIN
               </label>
-              <div className="relative">
-                <input
-                  id="vault-unlock-input"
-                  type={showPass ? 'text' : 'password'}
-                  value={passphrase}
-                  onChange={(e) => {
-                    setPassphrase(e.target.value);
-                    setError('');
-                  }}
-                  autoFocus
-                  autoComplete="current-password"
-                  placeholder="Enter passphrase or PIN"
-                  className="w-full px-3 py-2.5 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  aria-label={showPass ? 'Hide passphrase' : 'Show passphrase'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                >
-                  {showPass ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
+              <LocalSecretInput
+                id="vault-unlock-input"
+                name="vault-unlock-key"
+                value={passphrase}
+                onChange={(val) => {
+                  setPassphrase(val);
+                  setError('');
+                }}
+                revealed={showPass}
+                onToggleRevealed={() => setShowPass((v) => !v)}
+                toggleAriaLabel={showPass ? 'Hide passphrase' : 'Show passphrase'}
+                onEnter={() => void handleSubmit()}
+                autoFocus
+                placeholder="Enter passphrase or PIN"
+                className="w-full px-3 py-2.5 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
+              />
               {error && (
                 <p
                   role="alert"
@@ -124,13 +114,14 @@ export function VaultUnlockScreen({
             </div>
 
             <button
-              type="submit"
+              type="button"
+              onClick={() => void handleSubmit()}
               disabled={busy}
               className="w-full py-2.5 px-4 text-sm font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-cyan-600 dark:hover:bg-cyan-700 transition-colors disabled:opacity-60"
             >
               {busy ? 'Deriving Key & Decrypting…' : 'Unlock Notebook'}
             </button>
-          </form>
+          </div>
         </div>
       </main>
     </div>

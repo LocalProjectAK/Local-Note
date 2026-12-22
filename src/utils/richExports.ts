@@ -19,6 +19,10 @@ import {
   storedImageToDataUrl,
 } from './imageUtils';
 import {
+  collectKatexCssFromDocument,
+  renderMathEquationsInContainer,
+} from './mathEquationUtils';
+import {
   buildArchiveNoteFilenames,
   type ZipInnerFormat,
 } from './zipExportUtils';
@@ -1141,11 +1145,23 @@ export async function exportToPdf(
         .map((sec) => renderPdfSectionHtml(sec, opts))
         .join('<div class="pdf-section-gap"></div>');
 
+      const hasEquations = groupHtml.includes('data-math-equation');
+      const katexCss = hasEquations ? collectKatexCssFromDocument() : '';
       container.innerHTML = `
-        <style data-localnote-pdf-style="true">${PDF_SCOPED_CSS}</style>
+        <style data-localnote-pdf-style="true">
+          ${PDF_SCOPED_CSS}
+          #localnote-pdf-render-root .ln-math-equation { display: inline-block; vertical-align: middle; }
+          #localnote-pdf-render-root .ln-math-equation.ln-math-block { display: block; width: 100%; text-align: center; margin: 10px 0; }
+          #localnote-pdf-render-root .ln-math-equation .katex { color: #111827; font-size: 1.05em; }
+          #localnote-pdf-render-root .ln-math-equation .katex-display { margin: 0; }
+          ${katexCss}
+        </style>
         ${groupHtml}
       `;
 
+      if (hasEquations) {
+        renderMathEquationsInContainer(container, {output: 'html'});
+      }
       normalizeTaskCheckboxesForPdf(container);
       await waitForImagesInContainer(container);
 

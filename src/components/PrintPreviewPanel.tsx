@@ -16,6 +16,7 @@ import {
   type HtmlExportSection,
 } from '../utils/exportUtils';
 import {resolveNoteImages} from '../utils/imageUtils';
+import {renderMathEquationsInHtml} from '../utils/mathEquationUtils';
 import {
   buildCleanPrintDocumentHtml,
   buildPrintableTabHtml,
@@ -50,6 +51,10 @@ const PRINT_PAPER_CSS = `
 .ln-print-paper-body th, .ln-print-paper-body td { border: 1px solid #cbd5e1; padding: 0.45rem 0.65rem; text-align: left; vertical-align: top; color: #111827; }
 .ln-print-paper-body th { background: #f1f5f9; font-weight: 600; }
 .ln-print-paper-body hr { border: 0; border-top: 1px solid #cbd5e1; margin: 1rem 0; }
+.ln-print-paper-body .ln-math-equation { display: inline-block; vertical-align: middle; }
+.ln-print-paper-body .ln-math-equation.ln-math-block { display: block; width: 100%; text-align: center; margin: 0.85rem 0; }
+.ln-print-paper-body .ln-math-equation .katex { color: #111827; font-size: 1.05em; }
+.ln-print-paper-body .ln-math-equation .katex-display { margin: 0; }
 `;
 
 interface PrintPreviewPanelProps {
@@ -151,10 +156,10 @@ export function PrintPreviewPanel({
     [note.title, note.updatedAt, note.contentHtml, notebook?.name, resolvedHtml],
   );
 
-  const sanitizedPreviewHtml = useMemo(
-    () => sanitizeHtmlForPreview(section.contentHtml) || '<p></p>',
-    [section.contentHtml],
-  );
+  const sanitizedPreviewHtml = useMemo(() => {
+    const safe = sanitizeHtmlForPreview(section.contentHtml) || '<p></p>';
+    return renderMathEquationsInHtml(safe);
+  }, [section.contentHtml]);
 
   const updateOption = (key: 'includeDivider' | 'includeMeta', val: boolean) => {
     setOptions((prev) => {

@@ -32,6 +32,7 @@ import {
   Redo2,
   RemoveFormatting,
   Search,
+  Sigma,
   Subscript as SubscriptIcon,
   Superscript as SuperscriptIcon,
   Table as TableIcon,
@@ -63,11 +64,16 @@ import {
   isSupportedImageType,
   parseLocalImageId,
 } from '../utils/imageUtils';
+import {
+  MathEquation,
+  type MathEquationEditPayload,
+} from '../utils/mathEquationExtension';
+import type {MathEquationDisplay} from '../utils/mathEquationUtils';
 import {CalendarPopover} from './CalendarPopover';
 import {ChartBuilderModal} from './ChartBuilderModal';
+import {EquationBuilderModal} from './EquationBuilderModal';
 import {FindReplaceBar} from './FindReplaceBar';
 import {LocalImageNodeView} from './LocalImageNodeView';
-import {SymbolPicker} from './SymbolPicker';
 
 const ChemSubscript = Subscript.extend({
   excludes: 'superscript',
@@ -185,7 +191,6 @@ export function RichTextEditor({
   pendingInsertRequest = null,
   onInsertConsumed,
 }: RichTextEditorProps) {
-  const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [tableMenuOpen, setTableMenuOpen] = useState(false);
   const [rowsColsMenuOpen, setRowsColsMenuOpen] = useState(false);
@@ -194,6 +199,9 @@ export function RichTextEditor({
     pos: number;
     spec: ChartSpec;
   } | null>(null);
+  const [equationModalOpen, setEquationModalOpen] = useState(false);
+  const [editingEquation, setEditingEquation] =
+    useState<MathEquationEditPayload | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [, forceToolbarUpdate] = useState(0);
   const lastNoteIdRef = useRef<string>(noteId);
@@ -211,13 +219,24 @@ export function RichTextEditor({
   );
   openEditChartRef.current = (pos: number, spec: ChartSpec) => {
     if (readOnlyRef.current) return;
-    setSymbolPickerOpen(false);
     setCalendarOpen(false);
     setTableMenuOpen(false);
     setRowsColsMenuOpen(false);
     setEditingChart({pos, spec});
     setChartModalOpen(true);
   };
+  const openEditEquationRef = useRef<
+    (payload: MathEquationEditPayload) => void
+  >(() => {});
+  openEditEquationRef.current = (payload: MathEquationEditPayload) => {
+    if (readOnlyRef.current) return;
+    setCalendarOpen(false);
+    setTableMenuOpen(false);
+    setRowsColsMenuOpen(false);
+    setEditingEquation(payload);
+    setEquationModalOpen(true);
+  };
+  const savedSelectionRef = useRef<{from: number; to: number} | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const tableMenuRef = useRef<HTMLDivElement>(null);
@@ -248,6 +267,10 @@ export function RichTextEditor({
         getImage: (id: string) => getImageRef.current(id),
         onEditChart: (pos: number, spec: ChartSpec) =>
           openEditChartRef.current(pos, spec),
+      }),
+      MathEquation.configure({
+        onEditEquation: (payload: MathEquationEditPayload) =>
+          openEditEquationRef.current(payload),
       }),
       FindReplaceExtension,
       Placeholder.configure({
@@ -337,12 +360,14 @@ export function RichTextEditor({
       editorImageUrlRegistry.releaseUnused(keepIds);
       editor.commands.setContent(initialHtml || '<p></p>', {emitUpdate: false});
       if (noteChanged) {
-        setSymbolPickerOpen(false);
         setCalendarOpen(false);
         setTableMenuOpen(false);
         setRowsColsMenuOpen(false);
         setChartModalOpen(false);
         setEditingChart(null);
+        setEquationModalOpen(false);
+        setEditingEquation(null);
+        savedSelectionRef.current = null;
         setImageError(null);
         clearFindHighlights(editor);
       }
@@ -464,9 +489,24 @@ export function RichTextEditor({
     } disabled:opacity-40 disabled:pointer-events-none`;
 
   const handleInsertSymbol = (char: string) => {
-    editor.chain().focus().insertContent(char).run();
+    const saved = savedSelectionRef.current;
+    const docMax = editor.state.doc.content.size;
+    if (saved) {
+      const from = Math.max(0, Math.min(saved.from, docMax));
+      const to = Math.max(from, Math.min(saved.to, docMax));
+      editor
+        .chain()
+        .setTextSelection({from, to})
+        .insertContent(char)
+        .run();
+      const nextPos = editor.state.selection.to;
+      savedSelectionRef.current = {from: nextPos, to: nextPos};
+    } else {
+      editor.chain().insertContent(char).run();
+      const nextPos = editor.state.selection.to;
+      savedSelectionRef.current = {from: nextPos, to: nextPos};
+    }
     onUseSymbol(char);
-    setSymbolPickerOpen(false);
   };
 
   const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -511,6 +551,58 @@ export function RichTextEditor({
 
     editor.chain().focus().insertContent({type: 'image', attrs}).run();
     setEditingChart(null);
+  };
+
+  const handleSaveEquation = (payload: {
+    latex: string;
+    display: MathEquationDisplay;
+    fallback: string;
+  }) => {
+    if (editingEquation !== null) {
+      const targetNode = editor.state.doc.nodeAt(editingEquation.pos);
+      if (targetNode && targetNode.type.name === 'mathEquation') {
+        const tr = editor.state.tr.setNodeMarkup(
+          editingEquation.pos,
+          undefined,
+          {
+            ...targetNode.attrs,
+            ...payload,
+          },
+        );
+        editor.view.dispatch(tr);
+        editor.commands.focus();
+        setEquationModalOpen(false);
+        setEditingEquation(null);
+        return;
+      }
+    }
+
+    const eqNode = {type: 'mathEquation', attrs: payload};
+    const saved = savedSelectionRef.current;
+    const docMax = editor.state.doc.content.size;
+    const chain = editor.chain().focus();
+    if (saved) {
+      const from = Math.max(0, Math.min(saved.from, docMax));
+      const to = Math.max(from, Math.min(saved.to, docMax));
+      chain.setTextSelection({from, to});
+    }
+
+    if (payload.display === 'block') {
+      const targetPos = saved
+        ? Math.max(0, Math.min(saved.from, docMax))
+        : editor.state.selection.from;
+      const $pos = editor.state.doc.resolve(targetPos);
+      if ($pos.parent.isTextblock && $pos.parent.textContent.trim().length > 0) {
+        chain.insertContent({type: 'paragraph', content: [eqNode]}).run();
+      } else {
+        chain.insertContent(eqNode).run();
+      }
+    } else {
+      chain.insertContent(eqNode).run();
+    }
+    setEquationModalOpen(false);
+    setEditingEquation(null);
+    savedSelectionRef.current = null;
   };
 
   const handleSelectCalendarDate = ({
@@ -620,29 +712,37 @@ export function RichTextEditor({
               >
                 <SuperscriptIcon className="w-4 h-4" />
               </button>
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setSymbolPickerOpen((o) => !o)}
-                  className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600/50 ${
-                    symbolPickerOpen
-                      ? 'border-cyan-600 bg-cyan-50 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-200'
-                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:border-cyan-600'
-                  }`}
-                  aria-expanded={symbolPickerOpen}
-                  aria-label="Insert Symbols"
-                  title="Insert Chemistry, Greek, Math & Unit Symbols"
-                >
-                  <span className="font-semibold">Ω / π</span>
-                  <span>Symbols</span>
-                </button>
-                <SymbolPicker
-                  isOpen={symbolPickerOpen}
-                  recentSymbols={recentSymbols}
-                  onSelectSymbol={handleInsertSymbol}
-                  onClose={() => setSymbolPickerOpen(false)}
-                />
-              </div>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  savedSelectionRef.current = {
+                    from: editor.state.selection.from,
+                    to: editor.state.selection.to,
+                  };
+                }}
+                onClick={() => {
+                  savedSelectionRef.current = {
+                    from: editor.state.selection.from,
+                    to: editor.state.selection.to,
+                  };
+                  setCalendarOpen(false);
+                  setTableMenuOpen(false);
+                  setRowsColsMenuOpen(false);
+                  setEditingEquation(null);
+                  setEquationModalOpen(true);
+                }}
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600/50 ${
+                  equationModalOpen
+                    ? 'border-cyan-600 bg-cyan-50 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-200'
+                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:border-cyan-600'
+                }`}
+                aria-label="Symbols / Equation"
+                title="Insert Scientific Symbols or Build Offline KaTeX Equations"
+              >
+                <Sigma className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Symbols / Equation</span>
+              </button>
             </div>
 
             {/* Text Style */}
@@ -780,7 +880,6 @@ export function RichTextEditor({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
-                    setSymbolPickerOpen(false);
                     setCalendarOpen(false);
                     setRowsColsMenuOpen(false);
                     setTableMenuOpen((o) => !o);
@@ -846,7 +945,6 @@ export function RichTextEditor({
                   disabled={!inTable}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
-                    setSymbolPickerOpen(false);
                     setCalendarOpen(false);
                     setTableMenuOpen(false);
                     setRowsColsMenuOpen((o) => !o);
@@ -958,7 +1056,6 @@ export function RichTextEditor({
                 type="button"
                 onClick={() => {
                   setCalendarOpen(false);
-                  setSymbolPickerOpen(false);
                   setEditingChart(null);
                   setChartModalOpen(true);
                 }}
@@ -974,7 +1071,6 @@ export function RichTextEditor({
                 <button
                   type="button"
                   onClick={() => {
-                    setSymbolPickerOpen(false);
                     setCalendarOpen((o) => !o);
                   }}
                   className={btnClass(calendarOpen)}
@@ -1132,6 +1228,27 @@ export function RichTextEditor({
         onClose={() => {
           setChartModalOpen(false);
           setEditingChart(null);
+        }}
+      />
+      <EquationBuilderModal
+        open={equationModalOpen}
+        initialLatex={editingEquation?.latex ?? null}
+        initialDisplay={editingEquation?.display ?? 'inline'}
+        isEditing={editingEquation !== null}
+        recentSymbols={recentSymbols}
+        onSelectSymbol={handleInsertSymbol}
+        onSaveEquation={handleSaveEquation}
+        onClose={() => {
+          setEquationModalOpen(false);
+          setEditingEquation(null);
+          const saved = savedSelectionRef.current;
+          savedSelectionRef.current = null;
+          if (saved && editor) {
+            const docMax = editor.state.doc.content.size;
+            const from = Math.max(0, Math.min(saved.from, docMax));
+            const to = Math.max(from, Math.min(saved.to, docMax));
+            editor.chain().focus().setTextSelection({from, to}).run();
+          }
         }}
       />
     </div>

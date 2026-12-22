@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
-import {AlertTriangle, Eye, EyeOff, Lock, ShieldCheck, Unlock, X} from 'lucide-react';
+import {AlertTriangle, Lock, ShieldCheck, Unlock, X} from 'lucide-react';
 import type {AutoLockMinutes, SecurityMeta} from '../types/notebook';
+import {LocalSecretInput} from './LocalSecretInput';
 
 interface SecurityModalProps {
   open: boolean;
@@ -62,8 +63,8 @@ export function SecurityModal({
 
   if (!open) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
+    if (busy) return;
     setError('');
     setStatusMessage('');
 
@@ -200,6 +201,10 @@ export function SecurityModal({
               .json backups
             </button>{' '}
             regularly.
+            <p className="mt-1.5">
+              Passphrase fields are masked locally so browsers won&apos;t offer
+              to save them to a cloud password manager.
+            </p>
           </div>
         </div>
 
@@ -263,37 +268,26 @@ export function SecurityModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <div className="space-y-3.5">
           {security.enabled && (
             <div>
               <label
-                htmlFor="sec-current-pass"
+                htmlFor="sec-current-key"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
               >
                 Current Passphrase or PIN
               </label>
-              <div className="relative">
-                <input
-                  id="sec-current-pass"
-                  type={showPass ? 'text' : 'password'}
-                  value={currentPass}
-                  onChange={(e) => setCurrentPass(e.target.value)}
-                  autoComplete="current-password"
-                  className="w-full px-3 py-2 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  aria-label={showPass ? 'Hide passphrase' : 'Show passphrase'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                >
-                  {showPass ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
+              <LocalSecretInput
+                id="sec-current-key"
+                name="sec-current-key"
+                value={currentPass}
+                onChange={setCurrentPass}
+                revealed={showPass}
+                onToggleRevealed={() => setShowPass((v) => !v)}
+                toggleAriaLabel={showPass ? 'Hide passphrase' : 'Show passphrase'}
+                onEnter={() => void handleSubmit()}
+                className="w-full px-3 py-2 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
+              />
             </div>
           )}
 
@@ -301,54 +295,44 @@ export function SecurityModal({
             <>
               <div>
                 <label
-                  htmlFor="sec-new-pass"
+                  htmlFor="sec-next-key"
                   className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                 >
                   {security.enabled
                     ? 'New Passphrase or PIN'
                     : 'Set Passphrase or PIN (min. 4 characters)'}
                 </label>
-                <div className="relative">
-                  <input
-                    id="sec-new-pass"
-                    type={showPass ? 'text' : 'password'}
-                    value={newPass}
-                    onChange={(e) => setNewPass(e.target.value)}
-                    autoComplete="new-password"
-                    className="w-full px-3 py-2 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
-                  />
-                  {!security.enabled && (
-                    <button
-                      type="button"
-                      onClick={() => setShowPass((v) => !v)}
-                      aria-label={
-                        showPass ? 'Hide passphrase' : 'Show passphrase'
-                      }
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                    >
-                      {showPass ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  )}
-                </div>
+                <LocalSecretInput
+                  id="sec-next-key"
+                  name="sec-next-key"
+                  value={newPass}
+                  onChange={setNewPass}
+                  revealed={showPass}
+                  onToggleRevealed={
+                    !security.enabled ? () => setShowPass((v) => !v) : undefined
+                  }
+                  toggleAriaLabel={
+                    showPass ? 'Hide passphrase' : 'Show passphrase'
+                  }
+                  onEnter={() => void handleSubmit()}
+                  className="w-full px-3 py-2 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
+                />
               </div>
 
               <div>
                 <label
-                  htmlFor="sec-confirm-pass"
+                  htmlFor="sec-verify-key"
                   className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                 >
                   Confirm Passphrase or PIN
                 </label>
-                <input
-                  id="sec-confirm-pass"
-                  type={showPass ? 'text' : 'password'}
+                <LocalSecretInput
+                  id="sec-verify-key"
+                  name="sec-verify-key"
                   value={confirmPass}
-                  onChange={(e) => setConfirmPass(e.target.value)}
-                  autoComplete="new-password"
+                  onChange={setConfirmPass}
+                  revealed={showPass}
+                  onEnter={() => void handleSubmit()}
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
                 />
               </div>
@@ -403,7 +387,8 @@ export function SecurityModal({
               Close
             </button>
             <button
-              type="submit"
+              type="button"
+              onClick={() => void handleSubmit()}
               disabled={busy}
               className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg text-white transition-colors disabled:opacity-60 ${
                 mode === 'remove'
@@ -428,7 +413,7 @@ export function SecurityModal({
               )}
             </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

@@ -1,8 +1,9 @@
 import {useEffect, useRef, useState} from 'react';
-import {Download, Eye, EyeOff, FileJson, Upload, X} from 'lucide-react';
+import {Download, FileJson, Upload, X} from 'lucide-react';
 import type {BackupData, Note, Notebook, StoredImage} from '../types/notebook';
 import {decryptBackupPayload, encryptBackupPayload} from '../utils/crypto';
 import {downloadTextFile} from '../utils/exportUtils';
+import {LocalSecretInput} from './LocalSecretInput';
 
 interface BackupModalProps {
   open: boolean;
@@ -58,8 +59,8 @@ export function BackupModal({
 
   if (!open) return null;
 
-  const handleExport = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleExport = async () => {
+    if (busy) return;
     setError('');
     setSuccess('');
     if (exportPass.length < 4) {
@@ -113,8 +114,8 @@ export function BackupModal({
     }
   };
 
-  const handleRestore = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRestore = async () => {
+    if (busy) return;
     setError('');
     setSuccess('');
     if (!parsedEnvelope) {
@@ -217,7 +218,7 @@ export function BackupModal({
         </div>
 
         {tab === 'export' ? (
-          <form onSubmit={handleExport} className="space-y-3.5">
+          <div className="space-y-3.5">
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
               Packages all {notebooks.length} notebooks and {notes.length} notes
               (including Trash) into a single portable <code>.json</code> file
@@ -226,47 +227,39 @@ export function BackupModal({
 
             <div>
               <label
-                htmlFor="backup-export-pass"
+                htmlFor="backup-export-key"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
               >
                 Backup Passphrase (min. 4 characters)
               </label>
-              <div className="relative">
-                <input
-                  id="backup-export-pass"
-                  type={showPass ? 'text' : 'password'}
-                  value={exportPass}
-                  onChange={(e) => setExportPass(e.target.value)}
-                  placeholder="Enter passphrase for this backup file"
-                  className="w-full px-3 py-2 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  aria-label={showPass ? 'Hide passphrase' : 'Show passphrase'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                >
-                  {showPass ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
+              <LocalSecretInput
+                id="backup-export-key"
+                name="backup-export-key"
+                value={exportPass}
+                onChange={setExportPass}
+                revealed={showPass}
+                onToggleRevealed={() => setShowPass((v) => !v)}
+                toggleAriaLabel={showPass ? 'Hide passphrase' : 'Show passphrase'}
+                onEnter={() => void handleExport()}
+                placeholder="Enter passphrase for this backup file"
+                className="w-full px-3 py-2 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
+              />
             </div>
 
             <div>
               <label
-                htmlFor="backup-export-confirm"
+                htmlFor="backup-export-verify"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
               >
                 Confirm Backup Passphrase
               </label>
-              <input
-                id="backup-export-confirm"
-                type={showPass ? 'text' : 'password'}
+              <LocalSecretInput
+                id="backup-export-verify"
+                name="backup-export-verify"
                 value={exportConfirm}
-                onChange={(e) => setExportConfirm(e.target.value)}
+                onChange={setExportConfirm}
+                revealed={showPass}
+                onEnter={() => void handleExport()}
                 placeholder="Re-enter passphrase"
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
               />
@@ -292,7 +285,8 @@ export function BackupModal({
                 Close
               </button>
               <button
-                type="submit"
+                type="button"
+                onClick={() => void handleExport()}
                 disabled={busy}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-cyan-600 dark:hover:bg-cyan-700 disabled:opacity-60"
               >
@@ -300,9 +294,9 @@ export function BackupModal({
                 {busy ? 'Encrypting…' : 'Download Backup (.json)'}
               </button>
             </div>
-          </form>
+          </div>
         ) : (
-          <form onSubmit={handleRestore} className="space-y-3.5">
+          <div className="space-y-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                 Select Backup File (.json)
@@ -329,33 +323,23 @@ export function BackupModal({
 
             <div>
               <label
-                htmlFor="backup-restore-pass"
+                htmlFor="backup-restore-key"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
               >
                 Backup Passphrase
               </label>
-              <div className="relative">
-                <input
-                  id="backup-restore-pass"
-                  type={showPass ? 'text' : 'password'}
-                  value={restorePass}
-                  onChange={(e) => setRestorePass(e.target.value)}
-                  placeholder="Enter passphrase for this backup"
-                  className="w-full px-3 py-2 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  aria-label={showPass ? 'Hide passphrase' : 'Show passphrase'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                >
-                  {showPass ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
+              <LocalSecretInput
+                id="backup-restore-key"
+                name="backup-restore-key"
+                value={restorePass}
+                onChange={setRestorePass}
+                revealed={showPass}
+                onToggleRevealed={() => setShowPass((v) => !v)}
+                toggleAriaLabel={showPass ? 'Hide passphrase' : 'Show passphrase'}
+                onEnter={() => void handleRestore()}
+                placeholder="Enter passphrase for this backup"
+                className="w-full px-3 py-2 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
+              />
             </div>
 
             <div>
@@ -418,7 +402,8 @@ export function BackupModal({
                 Close
               </button>
               <button
-                type="submit"
+                type="button"
+                onClick={() => void handleRestore()}
                 disabled={busy}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-cyan-600 dark:hover:bg-cyan-700 disabled:opacity-60"
               >
@@ -426,7 +411,7 @@ export function BackupModal({
                 {busy ? 'Decrypting…' : 'Decrypt & Restore'}
               </button>
             </div>
-          </form>
+          </div>
         )}
       </div>
     </div>

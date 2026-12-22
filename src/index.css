@@ -276,6 +276,57 @@
   outline: 2px solid rgba(251, 146, 60, 0.85);
 }
 
+/* Offline KaTeX math equations */
+.ln-math-equation {
+  display: inline-block;
+  vertical-align: middle;
+  border-radius: 0.375rem;
+  padding: 0.05rem 0.2rem;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.ln-math-equation.ln-math-block {
+  display: block;
+  width: 100%;
+  text-align: center;
+  margin: 0.85rem 0;
+  padding: 0.35rem 0.5rem;
+  overflow-x: auto;
+}
+
+.ln-math-equation.ln-math-block .katex-display {
+  margin: 0;
+}
+
+.ln-math-equation.ln-math-editable {
+  cursor: pointer;
+}
+
+.ln-math-equation.ln-math-editable:hover {
+  background-color: rgba(8, 145, 178, 0.09);
+  box-shadow: 0 0 0 1px rgba(8, 145, 178, 0.35);
+}
+
+.dark .ln-math-equation.ln-math-editable:hover {
+  background-color: rgba(34, 211, 238, 0.12);
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.4);
+}
+
+.ln-math-equation.ln-math-selected {
+  background-color: rgba(8, 145, 178, 0.14);
+  box-shadow: 0 0 0 2px rgba(8, 145, 178, 0.55);
+}
+
+.dark .ln-math-equation.ln-math-selected {
+  background-color: rgba(34, 211, 238, 0.16);
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.6);
+}
+
+.ln-math-equation .katex {
+  color: inherit;
+  font-size: 1.05em;
+}
+
 /* Print / Save PDF stylesheet */
 @media print {
   @page {
