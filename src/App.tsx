@@ -19,6 +19,7 @@ import {
   Pencil,
   Pin,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -63,6 +64,7 @@ import {RichTextEditor} from './components/RichTextEditor';
 import {SecurityModal} from './components/SecurityModal';
 import {TrashRetentionModal} from './components/TrashRetentionModal';
 import {TrashRetentionSlider} from './components/TrashRetentionSlider';
+import {UpdateModal} from './components/UpdateModal';
 import {VaultUnlockScreen} from './components/VaultUnlockScreen';
 import {
   deleteImageRecord,
@@ -188,10 +190,17 @@ export default function App() {
   const {
     canPromptInstall,
     isInstalled,
+    isAppMode,
     isIOS,
     offlineReady,
     isOnline,
+    updateStatus,
+    updateMessage,
     triggerInstall,
+    checkForUpdate,
+    applyUpdate,
+    ignoreUpdate,
+    dismissUpdateNotice,
   } = usePWAInstall();
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
 
@@ -1729,11 +1738,30 @@ export default function App() {
               </button>
             )}
 
-            {isInstalled ? (
-              <span className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
-                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span className="hidden sm:inline">Installed</span>
-              </span>
+            {isInstalled || isAppMode ? (
+              <button
+                type="button"
+                onClick={() => void checkForUpdate()}
+                disabled={
+                  updateStatus === 'checking' || updateStatus === 'updating'
+                }
+                aria-label="Update"
+                data-testid="app-update-btn"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+                title="Check for app updates"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 ${
+                    updateStatus === 'checking' || updateStatus === 'updating'
+                      ? 'animate-spin'
+                      : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">
+                  {updateStatus === 'checking' ? 'Checking…' : 'Update'}
+                </span>
+              </button>
             ) : (
               <button
                 type="button"
@@ -2712,6 +2740,46 @@ export default function App() {
         isIOS={isIOS}
         onClose={() => setInstallGuideOpen(false)}
       />
+
+      <UpdateModal
+        open={
+          updateStatus === 'update-available' || updateStatus === 'updating'
+        }
+        updating={updateStatus === 'updating'}
+        errorMessage={updateStatus === 'error' ? updateMessage : null}
+        onAgree={() => void applyUpdate()}
+        onIgnore={ignoreUpdate}
+      />
+
+      {updateMessage &&
+        (updateStatus === 'offline' ||
+          updateStatus === 'up-to-date' ||
+          updateStatus === 'error') && (
+          <div
+            role="status"
+            data-testid="app-update-notice"
+            className={`no-print fixed bottom-4 right-4 z-50 max-w-sm flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg ${
+              updateStatus === 'up-to-date'
+                ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200'
+                : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/90 text-amber-900 dark:text-amber-200'
+            }`}
+          >
+            {updateStatus === 'up-to-date' ? (
+              <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            )}
+            <span>{updateMessage}</span>
+            <button
+              type="button"
+              onClick={dismissUpdateNotice}
+              aria-label="Dismiss update message"
+              className="ml-1 p-0.5 rounded opacity-70 hover:opacity-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
       <TrashRetentionModal
         open={pendingTrashNoteId !== null || pendingBulkTrashIds !== null}
