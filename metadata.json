@@ -1,0 +1,6 @@
+{
+  "name": "Local Note",
+  "description": "Fast, 100% offline-first, AES-GCM encrypted local notebook for office staff, chemists, and scientists.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

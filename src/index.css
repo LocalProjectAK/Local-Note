@@ -1,0 +1,319 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --font-sans: system-ui, -apple-system, "Segoe UI", "Cambria Math", "Noto Sans", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04";
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* TipTap / ProseMirror scientific & office editor typography */
+.bn-editor .ProseMirror {
+  outline: none;
+  min-height: 420px;
+  font-size: 0.96875rem;
+  line-height: 1.7;
+  color: inherit;
+  word-break: break-word;
+}
+
+.bn-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: #94a3b8;
+  pointer-events: none;
+  height: 0;
+}
+
+.dark .bn-editor .ProseMirror p.is-editor-empty:first-child::before {
+  color: #64748b;
+}
+
+.bn-editor .ProseMirror h1 {
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.28;
+  margin: 1.35rem 0 0.55rem;
+  letter-spacing: -0.015em;
+}
+
+.bn-editor .ProseMirror h2 {
+  font-size: 1.3125rem;
+  font-weight: 650;
+  line-height: 1.32;
+  margin: 1.2rem 0 0.45rem;
+  letter-spacing: -0.01em;
+}
+
+.bn-editor .ProseMirror h3 {
+  font-size: 1.09375rem;
+  font-weight: 600;
+  line-height: 1.38;
+  margin: 1rem 0 0.35rem;
+}
+
+.bn-editor .ProseMirror p {
+  margin: 0.5rem 0;
+}
+
+.bn-editor .ProseMirror sub,
+.bn-editor .ProseMirror sup {
+  font-size: 0.74em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+.bn-editor .ProseMirror sup {
+  top: -0.45em;
+}
+
+.bn-editor .ProseMirror sub {
+  bottom: -0.24em;
+}
+
+.bn-editor .ProseMirror ul:not([data-type="taskList"]) {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin: 0.55rem 0;
+}
+
+.bn-editor .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin: 0.55rem 0;
+}
+
+.bn-editor .ProseMirror li > p {
+  margin: 0.2rem 0;
+}
+
+.bn-editor .ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.15rem;
+  margin: 0.65rem 0;
+}
+
+.bn-editor .ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0.3rem 0;
+}
+
+.bn-editor .ProseMirror ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.28rem;
+  user-select: none;
+}
+
+.bn-editor .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: #0891b2;
+  cursor: pointer;
+}
+
+.bn-editor .ProseMirror ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+}
+
+.bn-editor .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: #64748b;
+  text-decoration: line-through;
+}
+
+.dark .bn-editor .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: #94a3b8;
+}
+
+.bn-editor .ProseMirror blockquote {
+  margin: 0.85rem 0;
+  padding: 0.6rem 0.95rem;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  border-radius: 0.5rem;
+  color: #334155;
+}
+
+.dark .bn-editor .ProseMirror blockquote {
+  border-color: #1e293b;
+  background: #0f172a;
+  color: #cbd5e1;
+}
+
+.bn-editor .ProseMirror code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: #f1f5f9;
+  color: #0f172a;
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.25rem;
+}
+
+.dark .bn-editor .ProseMirror code {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.bn-editor .ProseMirror pre {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0.85rem 1rem;
+  margin: 0.85rem 0;
+  overflow-x: auto;
+}
+
+.dark .bn-editor .ProseMirror pre {
+  background: #0f172a;
+  border-color: #1e293b;
+}
+
+.bn-editor .ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+/* Scientific / Lab Data Tables */
+.bn-editor .ProseMirror .tableWrapper {
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+.bn-editor .ProseMirror table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.bn-editor .ProseMirror th,
+.bn-editor .ProseMirror td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem;
+  vertical-align: top;
+  position: relative;
+  min-width: 72px;
+}
+
+.dark .bn-editor .ProseMirror th,
+.dark .bn-editor .ProseMirror td {
+  border-color: #334155;
+}
+
+.bn-editor .ProseMirror th {
+  background: #f1f5f9;
+  font-weight: 600;
+  text-align: left;
+}
+
+.dark .bn-editor .ProseMirror th {
+  background: #1e293b;
+}
+
+.bn-editor .ProseMirror .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 145, 178, 0.14);
+  pointer-events: none;
+}
+
+.bn-editor .ProseMirror hr {
+  border: 0;
+  border-top: 1px solid #e2e8f0;
+  margin: 1.25rem 0;
+}
+
+.dark .bn-editor .ProseMirror hr {
+  border-top-color: #334155;
+}
+
+.bn-editor .ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  margin: 0.75rem 0;
+  display: block;
+}
+
+.bn-editor .ProseMirror .bn-find-match {
+  background-color: rgba(250, 204, 21, 0.38);
+  border-radius: 2px;
+}
+
+.dark .bn-editor .ProseMirror .bn-find-match {
+  background-color: rgba(234, 179, 8, 0.34);
+}
+
+.bn-editor .ProseMirror .bn-find-match-active {
+  background-color: rgba(249, 115, 22, 0.55);
+  outline: 2px solid rgba(234, 88, 12, 0.8);
+  border-radius: 2px;
+}
+
+.dark .bn-editor .ProseMirror .bn-find-match-active {
+  background-color: rgba(249, 115, 22, 0.55);
+  outline: 2px solid rgba(251, 146, 60, 0.85);
+}
+
+/* Print / Save PDF stylesheet */
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-root {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    height: auto !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .bn-editor .ProseMirror {
+    min-height: 0 !important;
+    color: #0f172a !important;
+  }
+
+  .bn-editor .ProseMirror th,
+  .bn-editor .ProseMirror td {
+    border-color: #94a3b8 !important;
+  }
+
+  .bn-editor .ProseMirror th {
+    background: #f1f5f9 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
