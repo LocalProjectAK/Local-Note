@@ -1647,7 +1647,7 @@ export default function App() {
 
             <div className="flex items-center gap-2 min-w-0">
               <img
-                src="/icon.svg"
+                src={`${import.meta.env.BASE_URL}icon.svg`}
                 alt="Local Note"
                 className="w-7 h-7 rounded-md shrink-0"
               />

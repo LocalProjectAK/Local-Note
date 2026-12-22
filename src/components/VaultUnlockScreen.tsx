@@ -43,7 +43,7 @@ export function VaultUnlockScreen({
       <header className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="flex items-center gap-2.5">
           <img
-            src="/icon.svg"
+            src={`${import.meta.env.BASE_URL}icon.svg`}
             alt="Local Note"
             className="w-7 h-7 rounded-md"
           />
