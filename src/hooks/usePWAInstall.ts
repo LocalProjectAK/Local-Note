@@ -91,6 +91,7 @@ export function usePWAInstall() {
   );
   const [updateStatus, setUpdateStatus] = useState<UpdateCheckStatus>('idle');
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [hasWaitingUpdate, setHasWaitingUpdate] = useState(false);
 
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const pendingServerUrlsRef = useRef<string[]>([]);
@@ -126,15 +127,47 @@ export function usePWAInstall() {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
+    const watchRegistrationUpdates = (registration: ServiceWorkerRegistration) => {
+      registrationRef.current = registration;
+      if (registration.waiting) {
+        setHasWaitingUpdate(true);
+      }
+      const onUpdateFound = () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (
+            installing.state === 'installed' &&
+            Boolean(registration.active)
+          ) {
+            setHasWaitingUpdate(true);
+          }
+        });
+      };
+      registration.addEventListener('updatefound', onUpdateFound);
+      return () =>
+        registration.removeEventListener('updatefound', onUpdateFound);
+    };
+
+    let cleanupUpdateWatcher: (() => void) | undefined;
+
     // Register custom Service Worker in prompt mode — NEVER auto-reload
     registerSW({
       immediate: true,
       onOfflineReady() {
         setOfflineReady(true);
       },
+      onNeedRefresh() {
+        setHasWaitingUpdate(true);
+      },
       onRegisteredSW(_swUrl, registration) {
         if (!registration) return;
-        registrationRef.current = registration;
+        if (!cleanupUpdateWatcher) {
+          cleanupUpdateWatcher = watchRegistrationUpdates(registration);
+        } else {
+          registrationRef.current = registration;
+          if (registration.waiting) setHasWaitingUpdate(true);
+        }
         if (registration.active) {
           setOfflineReady(true);
           if (isInstalledAppWindow()) {
@@ -160,7 +193,12 @@ export function usePWAInstall() {
 
       navigator.serviceWorker.ready
         .then((registration) => {
-          registrationRef.current = registration;
+          if (!cleanupUpdateWatcher) {
+            cleanupUpdateWatcher = watchRegistrationUpdates(registration);
+          } else {
+            registrationRef.current = registration;
+            if (registration.waiting) setHasWaitingUpdate(true);
+          }
           setOfflineReady(true);
           if (isInstalledAppWindow()) {
             const active = registration.active;
@@ -180,6 +218,7 @@ export function usePWAInstall() {
         .catch(() => {});
 
       return () => {
+        cleanupUpdateWatcher?.();
         navigator.serviceWorker.removeEventListener(
           'controllerchange',
           handleControllerChange,
@@ -195,6 +234,7 @@ export function usePWAInstall() {
     }
 
     return () => {
+      cleanupUpdateWatcher?.();
       window.removeEventListener(
         'beforeinstallprompt',
         handleBeforeInstallPrompt,
@@ -227,7 +267,7 @@ export function usePWAInstall() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setUpdateStatus('offline');
       setUpdateMessage(
-        'You are offline. Reconnect to the internet to check for updates.',
+        'You are offline — running on your saved local version.',
       );
       return;
     }
@@ -337,14 +377,18 @@ export function usePWAInstall() {
       if (result.status === 'offline') {
         setUpdateStatus('offline');
         setUpdateMessage(
-          'You are offline. Reconnect to the internet to check for updates.',
+          'You are offline — running on your saved local version.',
         );
         return;
       }
 
       // If a newer SW is already waiting to activate, treat as update available too
       const hasWaitingWorker = Boolean(registration?.waiting);
+      if (hasWaitingWorker) {
+        setHasWaitingUpdate(true);
+      }
       if (result.status === 'up-to-date' && !hasWaitingWorker) {
+        setHasWaitingUpdate(false);
         setUpdateStatus('up-to-date');
         setUpdateMessage('You are already on the latest version.');
         return;
@@ -356,7 +400,7 @@ export function usePWAInstall() {
     } catch {
       setUpdateStatus('offline');
       setUpdateMessage(
-        'You are offline. Reconnect to the internet to check for updates.',
+        'You are offline — running on your saved local version.',
       );
     }
   }, [updateStatus]);
@@ -479,10 +523,11 @@ export function usePWAInstall() {
 
       // Activate waiting SW only AFTER user explicitly clicked Agree
       approvedReloadRef.current = true;
+      setHasWaitingUpdate(false);
       if (waitingWorker) {
         await postMessageWithReply(
           waitingWorker,
-          {type: 'ACTIVATE_WAITING_SW'},
+          {type: 'SKIP_WAITING'},
           4000,
         );
         // Fallback reload if controllerchange does not fire promptly
@@ -517,6 +562,7 @@ export function usePWAInstall() {
     isOnline,
     updateStatus,
     updateMessage,
+    hasWaitingUpdate,
     triggerInstall,
     checkForUpdate,
     applyUpdate,

@@ -494,7 +494,7 @@ sw.addEventListener('message', (event) => {
     event.ports?.[0]?.postMessage(payload);
   };
 
-  if (data.type === 'ACTIVATE_WAITING_SW') {
+  if (data.type === 'SKIP_WAITING' || data.type === 'ACTIVATE_WAITING_SW') {
     event.waitUntil(
       sw.skipWaiting().then(() => {
         reply({ok: true});

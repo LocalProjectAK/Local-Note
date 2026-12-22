@@ -196,6 +196,7 @@ export default function App() {
     isOnline,
     updateStatus,
     updateMessage,
+    hasWaitingUpdate,
     triggerInstall,
     checkForUpdate,
     applyUpdate,
@@ -1745,10 +1746,16 @@ export default function App() {
                 disabled={
                   updateStatus === 'checking' || updateStatus === 'updating'
                 }
-                aria-label="Update"
+                aria-label={
+                  hasWaitingUpdate ? 'Update available — check update' : 'Update'
+                }
                 data-testid="app-update-btn"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
-                title="Check for app updates"
+                className="relative inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+                title={
+                  hasWaitingUpdate
+                    ? 'A new update is waiting — click to review'
+                    : 'Check for app updates'
+                }
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 ${
@@ -1761,6 +1768,13 @@ export default function App() {
                 <span className="hidden sm:inline">
                   {updateStatus === 'checking' ? 'Checking…' : 'Update'}
                 </span>
+                {hasWaitingUpdate && (
+                  <span
+                    data-testid="update-waiting-dot"
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900"
+                  />
+                )}
               </button>
             ) : (
               <button
