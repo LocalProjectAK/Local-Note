@@ -665,3 +665,19 @@ export async function mergeBackupData(
     images: mergedImages,
   };
 }
+
+/**
+ * Lightweight zero-decryption record counts for the sidebar storage meter hover tooltip.
+ */
+export async function getStorageRecordCounts(): Promise<{
+  noteCount: number;
+  imageCount: number;
+}> {
+  const db = await getDB();
+  const [noteCount, imageCount] = await Promise.all([
+    db.count('notes'),
+    db.count('images'),
+  ]);
+  return {noteCount, imageCount};
+}
+

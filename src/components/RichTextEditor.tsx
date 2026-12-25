@@ -69,6 +69,11 @@ import {
   type MathEquationEditPayload,
 } from '../utils/mathEquationExtension';
 import type {MathEquationDisplay} from '../utils/mathEquationUtils';
+import {
+  countPlainTextStats,
+  type EditorFontSize,
+  type OutlineHeading,
+} from '../utils/convenienceUtils';
 import {CalendarPopover} from './CalendarPopover';
 import {ChartBuilderModal} from './ChartBuilderModal';
 import {EquationBuilderModal} from './EquationBuilderModal';
@@ -170,6 +175,10 @@ interface RichTextEditorProps {
   }) => Promise<StoredImage>;
   pendingInsertRequest?: {id: number; noteId: string; html: string} | null;
   onInsertConsumed?: (id: number) => void;
+  editorFontSizePx?: EditorFontSize;
+  onDebouncedTextStats?: (stats: {words: number; chars: number}) => void;
+  onOutlineChange?: (headings: OutlineHeading[]) => void;
+  scrollToHeadingRequest?: {id: number; pos: number} | null;
 }
 
 export function RichTextEditor({
@@ -190,6 +199,10 @@ export function RichTextEditor({
   onSaveImage,
   pendingInsertRequest = null,
   onInsertConsumed,
+  editorFontSizePx = 16,
+  onDebouncedTextStats,
+  onOutlineChange,
+  scrollToHeadingRequest = null,
 }: RichTextEditorProps) {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [tableMenuOpen, setTableMenuOpen] = useState(false);
@@ -214,6 +227,14 @@ export function RichTextEditor({
   onSaveImageRef.current = onSaveImage;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
+  const onDebouncedStatsRef = useRef(onDebouncedTextStats);
+  onDebouncedStatsRef.current = onDebouncedTextStats;
+  const onOutlineChangeRef = useRef(onOutlineChange);
+  onOutlineChangeRef.current = onOutlineChange;
+  const statsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const outlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emitEditorMetaNowRef = useRef<(() => void) | null>(null);
+  const scheduleEditorMetaEmitRef = useRef<(() => void) | null>(null);
   const openEditChartRef = useRef<(pos: number, spec: ChartSpec) => void>(
     () => {},
   );
@@ -308,6 +329,7 @@ export function RichTextEditor({
     },
     onUpdate({editor: ed}) {
       onChangeRef.current(ed.getHTML());
+      scheduleEditorMetaEmitRef.current?.();
     },
     onSelectionUpdate() {
       forceToolbarUpdate((v) => v + 1);
@@ -371,8 +393,111 @@ export function RichTextEditor({
         setImageError(null);
         clearFindHighlights(editor);
       }
+      emitEditorMetaNowRef.current?.();
     }
   }, [editor, noteId, initialHtml, externalSyncVersion]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const extractAndEmit = () => {
+      if (onDebouncedStatsRef.current) {
+        const plain = editor.getText({blockSeparator: '\n'});
+        onDebouncedStatsRef.current(countPlainTextStats(plain));
+      }
+      if (onOutlineChangeRef.current) {
+        const headings: OutlineHeading[] = [];
+        editor.state.doc.descendants((node, pos) => {
+          if (node.type.name === 'heading') {
+            const level = Number(node.attrs.level);
+            if (level === 1 || level === 2 || level === 3) {
+              headings.push({
+                id: `h-${pos}-${level}`,
+                pos,
+                level,
+                text: node.textContent.trim(),
+              });
+            }
+          }
+        });
+        onOutlineChangeRef.current(headings);
+      }
+    };
+
+    emitEditorMetaNowRef.current = extractAndEmit;
+    scheduleEditorMetaEmitRef.current = () => {
+      if (statsTimerRef.current) clearTimeout(statsTimerRef.current);
+      if (outlineTimerRef.current) clearTimeout(outlineTimerRef.current);
+      statsTimerRef.current = setTimeout(() => {
+        if (onDebouncedStatsRef.current) {
+          const plain = editor.getText({blockSeparator: '\n'});
+          onDebouncedStatsRef.current(countPlainTextStats(plain));
+        }
+      }, 300);
+      outlineTimerRef.current = setTimeout(() => {
+        if (onOutlineChangeRef.current) {
+          const headings: OutlineHeading[] = [];
+          editor.state.doc.descendants((node, pos) => {
+            if (node.type.name === 'heading') {
+              const level = Number(node.attrs.level);
+              if (level === 1 || level === 2 || level === 3) {
+                headings.push({
+                  id: `h-${pos}-${level}`,
+                  pos,
+                  level,
+                  text: node.textContent.trim(),
+                });
+              }
+            }
+          });
+          onOutlineChangeRef.current(headings);
+        }
+      }, 220);
+    };
+
+    extractAndEmit();
+    return () => {
+      if (statsTimerRef.current) clearTimeout(statsTimerRef.current);
+      if (outlineTimerRef.current) clearTimeout(outlineTimerRef.current);
+    };
+  }, [editor]);
+
+  const lastScrollRequestIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!editor || !scrollToHeadingRequest) return;
+    if (lastScrollRequestIdRef.current === scrollToHeadingRequest.id) return;
+    lastScrollRequestIdRef.current = scrollToHeadingRequest.id;
+    const clampedPos = Math.max(
+      0,
+      Math.min(scrollToHeadingRequest.pos, editor.state.doc.content.size),
+    );
+    let targetEl: HTMLElement | null = null;
+    try {
+      const nodeDom = editor.view.nodeDOM(clampedPos);
+      if (nodeDom instanceof HTMLElement) {
+        targetEl = nodeDom;
+      } else if (nodeDom?.parentElement) {
+        targetEl = nodeDom.parentElement;
+      }
+    } catch {
+      targetEl = null;
+    }
+    if (!targetEl) {
+      try {
+        const domAt = editor.view.domAtPos(
+          Math.min(clampedPos + 1, editor.state.doc.content.size),
+        );
+        targetEl =
+          domAt.node instanceof HTMLElement
+            ? domAt.node
+            : domAt.node.parentElement;
+      } catch {
+        targetEl = null;
+      }
+    }
+    if (targetEl) {
+      targetEl.scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+  }, [editor, scrollToHeadingRequest]);
 
   useEffect(() => {
     if (!editor) return;
@@ -394,6 +519,7 @@ export function RichTextEditor({
         editor.chain().focus().insertContentAt(endPos, html).run();
       }
       onChangeRef.current(editor.getHTML());
+      scheduleEditorMetaEmitRef.current?.();
     }
     onInsertConsumed?.(pendingInsertRequest.id);
   }, [editor, pendingInsertRequest, noteId, readOnly, onInsertConsumed]);
@@ -1212,7 +1338,7 @@ export function RichTextEditor({
         {/* Writing Canvas */}
         <div
           ref={editorContainerRef}
-          className="bn-editor flex-1 overflow-y-auto px-6 py-5 sm:px-10 sm:py-6"
+          className={`bn-editor bn-editor-fs-${editorFontSizePx} flex-1 overflow-y-auto px-6 py-5 sm:px-10 sm:py-6`}
         >
           <div className={contentWidthClass}>
             <EditorContent editor={editor} />

@@ -32,6 +32,20 @@
   word-break: break-word;
 }
 
+@media screen {
+  .bn-editor.bn-editor-fs-14 .ProseMirror {
+    font-size: 14px;
+  }
+
+  .bn-editor.bn-editor-fs-16 .ProseMirror {
+    font-size: 16px;
+  }
+
+  .bn-editor.bn-editor-fs-18 .ProseMirror {
+    font-size: 18px;
+  }
+}
+
 .bn-editor .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;

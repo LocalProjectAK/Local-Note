@@ -6,11 +6,14 @@ import {
   CheckCircle2,
   CheckSquare,
   Clock,
+  Copy,
   Download,
   FileJson,
   FilePlus2,
+  FolderInput,
   HardDrive,
   Hash,
+  ListTree,
   Lock,
   Maximize2,
   Minimize2,
@@ -54,11 +57,13 @@ const ImportExportModal = lazy(() =>
     default: m.ImportExportModal,
   })),
 );
+import {LocalStorageMeter} from './components/LocalStorageMeter';
 import {
   NotebookIconGlyph,
   getNotebookColorMeta,
 } from './components/NotebookIcons';
 import {NotebookModal} from './components/NotebookModal';
+import {NoteOutlinePanel} from './components/NoteOutlinePanel';
 import {NoteTagsBar} from './components/NoteTagsBar';
 import {RichTextEditor} from './components/RichTextEditor';
 import {SecurityModal} from './components/SecurityModal';
@@ -91,6 +96,16 @@ import {
   unlockVaultWithPassphrase,
 } from './db/storage';
 import {usePWAInstall} from './hooks/usePWAInstall';
+import {
+  buildDuplicateTitle,
+  EDITOR_FONT_SIZE_PRESETS,
+  formatSavedAgo,
+  loadEditorFontSize,
+  rewriteImageIdsInHtml,
+  saveEditorFontSize,
+  type EditorFontSize,
+  type OutlineHeading,
+} from './utils/convenienceUtils';
 import type {
   AutoLockMinutes,
   BackupData,
@@ -232,6 +247,28 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [storageRefreshToken, setStorageRefreshToken] = useState(0);
+  const [editorFontSize, setEditorFontSize] =
+    useState<EditorFontSize>(loadEditorFontSize);
+  const [editorTextStats, setEditorTextStats] = useState<{
+    words: number;
+    chars: number;
+  } | null>(null);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [outlineHeadings, setOutlineHeadings] = useState<OutlineHeading[]>([]);
+  const [scrollToHeadingRequest, setScrollToHeadingRequest] = useState<{
+    id: number;
+    pos: number;
+  } | null>(null);
+  const scrollSeqRef = useRef(0);
+  const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+  const moveMenuRef = useRef<HTMLDivElement>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const actionToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const [selectMode, setSelectMode] = useState(false);
   const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
 
@@ -334,8 +371,71 @@ export default function App() {
         await maybeRecordNoteSnapshot(n);
       }
       setSaveState('saved');
+      setLastSavedAt(Date.now());
     }
   }, [maybeRecordNoteSnapshot]);
+
+  const showActionToast = useCallback((message: string) => {
+    setActionToast(message);
+    if (actionToastTimerRef.current) {
+      clearTimeout(actionToastTimerRef.current);
+    }
+    actionToastTimerRef.current = setTimeout(() => {
+      setActionToast(null);
+      actionToastTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (actionToastTimerRef.current) {
+        clearTimeout(actionToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Periodic tick to keep "Saved locally • just now / Xm ago" current
+  useEffect(() => {
+    const id = setInterval(() => {
+      setNowTick(Date.now());
+    }, 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Close Move to Notebook dropdown on outside click or Escape
+  useEffect(() => {
+    if (!moveMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        moveMenuRef.current &&
+        !moveMenuRef.current.contains(e.target as Node)
+      ) {
+        setMoveMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMoveMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [moveMenuOpen]);
+
+  const handleChangeEditorFontSize = useCallback((next: EditorFontSize) => {
+    setEditorFontSize(next);
+    saveEditorFontSize(next);
+  }, []);
+
+  const handleSelectOutlineHeading = useCallback((pos: number) => {
+    scrollSeqRef.current += 1;
+    setScrollToHeadingRequest({id: scrollSeqRef.current, pos});
+  }, []);
 
   const permanentlyDeleteNotes = useCallback(
     async (notesToDelete: Note[], currentNotes: Note[]) => {
@@ -431,6 +531,8 @@ export default function App() {
               return b.updatedAt - a.updatedAt;
             });
           setSelectedNoteId(sorted[0]?.id ?? null);
+          setLastSavedAt(sorted[0]?.updatedAt ?? Date.now());
+          setStorageRefreshToken((t) => t + 1);
         }
       })
       .finally(() => {
@@ -465,6 +567,10 @@ export default function App() {
     setImportExportOpen(false);
     setExportRequest(null);
     setPendingInsertRequest(null);
+    setMoveMenuOpen(false);
+    setOutlineOpen(false);
+    setOutlineHeadings([]);
+    setActionToast(null);
   }, [security.enabled, flushPendingSaves]);
 
   // Auto-lock inactivity timer
@@ -520,6 +626,8 @@ export default function App() {
         return b.updatedAt - a.updatedAt;
       });
     setSelectedNoteId(active[0]?.id ?? null);
+    setLastSavedAt(active[0]?.updatedAt ?? Date.now());
+    setStorageRefreshToken((t) => t + 1);
   };
 
   // Global keyboard shortcuts: Focus Mode (Ctrl/Cmd+Shift+F, Esc) & In-Note Find/Replace (Ctrl/Cmd+F, Ctrl/Cmd+H)
@@ -691,14 +799,17 @@ export default function App() {
   }, [visibleNotes, selectedNoteId]);
 
   useEffect(() => {
+    setMoveMenuOpen(false);
+    setEditorTextStats(null);
     if (!selectedNote) {
       setIsZenMode(false);
       setFindOpen(false);
       setHistoryOpen(false);
+      setOutlineHeadings([]);
     } else if (selectedNote.trashedAt !== null) {
       setFindShowReplace(false);
     }
-  }, [selectedNote]);
+  }, [selectedNote?.id, selectedNote?.trashedAt]);
 
   // Schedule debounced IndexedDB save (~300ms) + throttled snapshot check
   const scheduleNoteSave = useCallback(
@@ -718,6 +829,7 @@ export default function App() {
         }
         if (pendingNotesRef.current.size === 0) {
           setSaveState('saved');
+          setLastSavedAt(Date.now());
         }
       }, 300);
 
@@ -750,6 +862,7 @@ export default function App() {
         updatedAt: now,
       };
       await saveImageRecord(image, vaultKeyRef.current);
+      setStorageRefreshToken((t) => t + 1);
       return image;
     },
     [],
@@ -861,6 +974,8 @@ export default function App() {
     setMobilePane('editor');
     await saveNote(newNote, vaultKeyRef.current);
     setSaveState('saved');
+    setLastSavedAt(now);
+    setStorageRefreshToken((t) => t + 1);
   };
 
   // Import Drafts into Active Notebook via existing IndexedDB + AES-GCM helpers
@@ -962,6 +1077,8 @@ export default function App() {
     setExternalSyncVersion((v) => v + 1);
     setMobilePane('editor');
     setSaveState('saved');
+    setLastSavedAt(baseTime);
+    setStorageRefreshToken((t) => t + 1);
     return targetNotebookName;
   };
 
@@ -1013,15 +1130,72 @@ export default function App() {
     [selectedNoteId, scheduleNoteSave],
   );
 
-  const handleMoveNoteNotebook = async (nextNotebookId: string) => {
-    if (!selectedNote) return;
+  const handleMoveNoteNotebook = async (
+    nextNotebookId: string,
+    notify = false,
+  ) => {
+    if (!selectedNote || selectedNote.notebookId === nextNotebookId) return;
+    const now = Date.now();
     const updated: Note = {
       ...selectedNote,
       notebookId: nextNotebookId,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     await saveNote(updated, vaultKeyRef.current);
+    setLastSavedAt(now);
+    if (notify) {
+      const targetName =
+        notebooksById.get(nextNotebookId)?.name ?? 'notebook';
+      showActionToast(`Moved to ${targetName}`);
+    }
+  };
+
+  const handleDuplicateNote = async (source: Note) => {
+    if (source.trashedAt !== null) return;
+    const pendingDraft = pendingNotesRef.current.get(source.id) ?? source;
+    const imageIds = extractImageIdsFromHtml(pendingDraft.contentHtml);
+    const idMap = new Map<string, string>();
+    const now = Date.now();
+
+    for (const oldId of imageIds) {
+      const existing = await getImageRecord(oldId, vaultKeyRef.current);
+      if (!existing) continue;
+      const newImageId = createId('img');
+      const cloned: StoredImage = {
+        ...existing,
+        id: newImageId,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveImageRecord(cloned, vaultKeyRef.current);
+      idMap.set(oldId, newImageId);
+    }
+
+    const clonedHtml = rewriteImageIdsInHtml(pendingDraft.contentHtml, idMap);
+    const duplicate: Note = {
+      id: createId('note'),
+      notebookId: pendingDraft.notebookId,
+      title: buildDuplicateTitle(pendingDraft.title),
+      contentHtml: clonedHtml,
+      plainText: pendingDraft.plainText || htmlToPlainText(clonedHtml),
+      createdAt: now,
+      updatedAt: now,
+      trashedAt: null,
+      isPinned: false,
+      ...(pendingDraft.tags && pendingDraft.tags.length > 0
+        ? {tags: [...pendingDraft.tags]}
+        : {}),
+    };
+
+    await saveNote(duplicate, vaultKeyRef.current);
+    setNotes((prev) => [duplicate, ...prev]);
+    setSelectedNoteId(duplicate.id);
+    setMobilePane('editor');
+    setSaveState('saved');
+    setLastSavedAt(now);
+    setStorageRefreshToken((t) => t + 1);
+    showActionToast('Note duplicated');
   };
 
   // Trash / Restore / Permanent Delete Note
@@ -1340,6 +1514,7 @@ export default function App() {
         setConfirmState((s) => ({...s, open: false}));
         setNotes((prev) => prev.filter((n) => n.id !== note.id));
         await permanentlyDeleteNotes([note], notes);
+        setStorageRefreshToken((t) => t + 1);
       },
     });
   };
@@ -1357,6 +1532,7 @@ export default function App() {
         setConfirmState((s) => ({...s, open: false}));
         setNotes((prev) => prev.filter((n) => n.trashedAt === null));
         await permanentlyDeleteNotes(trashed, notes);
+        setStorageRefreshToken((t) => t + 1);
       },
     });
   };
@@ -1557,6 +1733,8 @@ export default function App() {
       setNotebooks(merged.notebooks);
       setNotes(merged.notes);
     }
+    setStorageRefreshToken((t) => t + 1);
+    setLastSavedAt(Date.now());
   };
 
   const handleRequestReplaceConfirm = (
@@ -2034,6 +2212,8 @@ export default function App() {
                 </button>
               </div>
             </nav>
+
+            <LocalStorageMeter refreshToken={storageRefreshToken} />
           </aside>
         )}
 
@@ -2366,8 +2546,8 @@ export default function App() {
             <>
               {/* Editor Top Meta Bar (or Floating Exit Focus Button in Zen Mode) */}
               {!isZenMode ? (
-                <div className="no-print flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-4 sm:px-8 py-3 border-b border-slate-200 dark:border-slate-800">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="no-print flex flex-wrap items-center justify-between gap-2 px-4 sm:px-8 py-2.5 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-2 min-w-0 shrink-0">
                     <button
                       type="button"
                       onClick={() => setMobilePane('list')}
@@ -2387,7 +2567,7 @@ export default function App() {
                       onChange={(e) =>
                         void handleMoveNoteNotebook(e.target.value)
                       }
-                      className="h-8 px-2.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-600/40 max-w-[190px] truncate"
+                      className="h-8 px-2.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-600/40 max-w-[175px] truncate"
                     >
                       {notebooks.map((nb) => (
                         <option key={nb.id} value={nb.id}>
@@ -2397,32 +2577,132 @@ export default function App() {
                     </select>
                   </div>
 
-                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     {selectedNote.trashedAt === null && (
-                      <button
-                        type="button"
-                        onClick={() => void handleTogglePinNote(selectedNote)}
-                        aria-label={
-                          selectedNote.isPinned ? 'Unpin note' : 'Pin note'
-                        }
-                        aria-pressed={Boolean(selectedNote.isPinned)}
-                        title={
-                          selectedNote.isPinned
-                            ? 'Unpin from top of list'
-                            : 'Pin to top of list'
-                        }
-                        className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                          selectedNote.isPinned
-                            ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <Pin className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">
-                          {selectedNote.isPinned ? 'Pinned' : 'Pin'}
-                        </span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleDuplicateNote(selectedNote)}
+                          aria-label="Duplicate note"
+                          title="Duplicate note (clones embedded images)"
+                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="hidden lg:inline">Duplicate</span>
+                        </button>
+
+                        <div ref={moveMenuRef} className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setMoveMenuOpen((prev) => !prev)}
+                            aria-haspopup="menu"
+                            aria-expanded={moveMenuOpen}
+                            aria-label="Move to Notebook"
+                            title="Move note to another notebook"
+                            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                          >
+                            <FolderInput
+                              className="w-3.5 h-3.5"
+                              aria-hidden="true"
+                            />
+                            <span className="hidden lg:inline">Move</span>
+                          </button>
+
+                          {moveMenuOpen && (
+                            <div
+                              role="menu"
+                              aria-label="Move to another notebook"
+                              className="absolute right-0 mt-1.5 w-48 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1 z-30"
+                            >
+                              {notebooks.filter(
+                                (nb) => nb.id !== selectedNote.notebookId,
+                              ).length === 0 ? (
+                                <p className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+                                  No other notebooks yet.
+                                </p>
+                              ) : (
+                                notebooks
+                                  .filter(
+                                    (nb) => nb.id !== selectedNote.notebookId,
+                                  )
+                                  .map((nb) => {
+                                    const colorMeta = getNotebookColorMeta(
+                                      nb.color,
+                                    );
+                                    return (
+                                      <button
+                                        key={nb.id}
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                          setMoveMenuOpen(false);
+                                          void handleMoveNoteNotebook(
+                                            nb.id,
+                                            true,
+                                          );
+                                        }}
+                                        className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                      >
+                                        <span
+                                          className={`shrink-0 ${colorMeta.textClass}`}
+                                        >
+                                          <NotebookIconGlyph
+                                            icon={nb.icon}
+                                            className="w-3.5 h-3.5"
+                                          />
+                                        </span>
+                                        <span className="truncate">
+                                          {nb.name}
+                                        </span>
+                                      </button>
+                                    );
+                                  })
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleTogglePinNote(selectedNote)}
+                          aria-label={
+                            selectedNote.isPinned ? 'Unpin note' : 'Pin note'
+                          }
+                          aria-pressed={Boolean(selectedNote.isPinned)}
+                          title={
+                            selectedNote.isPinned
+                              ? 'Unpin from top of list'
+                              : 'Pin to top of list'
+                          }
+                          className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                            selectedNote.isPinned
+                              ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">
+                            {selectedNote.isPinned ? 'Pinned' : 'Pin'}
+                          </span>
+                        </button>
+                      </>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => setOutlineOpen((prev) => !prev)}
+                      aria-label="Note outline"
+                      aria-pressed={outlineOpen}
+                      title="Toggle H1 / H2 / H3 note outline"
+                      className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                        outlineOpen
+                          ? 'border-cyan-300 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      <ListTree className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">Outline</span>
+                    </button>
 
                     <button
                       type="button"
@@ -2443,14 +2723,14 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                     >
                       <Maximize2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Focus Mode</span>
+                      <span className="hidden sm:inline">Focus</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={openImportModal}
                       aria-haspopup="dialog"
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Import</span>
@@ -2460,7 +2740,7 @@ export default function App() {
                       type="button"
                       onClick={openExportModal}
                       aria-haspopup="dialog"
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                     >
                       <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Export</span>
@@ -2471,7 +2751,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => void handleRestoreNote(selectedNote)}
-                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-medium whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-medium whitespace-nowrap shrink-0"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span>Restore</span>
@@ -2481,7 +2761,7 @@ export default function App() {
                           onClick={() =>
                             requestPermanentDeleteNote(selectedNote)
                           }
-                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium whitespace-nowrap shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Delete Forever</span>
@@ -2493,7 +2773,7 @@ export default function App() {
                         onClick={() => requestDeleteNote(selectedNote.id)}
                         aria-label={`Move "${selectedNote.title || 'Untitled Note'}" to Trash`}
                         title="Move note to Trash"
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span className="hidden sm:inline">Trash</span>
@@ -2593,58 +2873,127 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Rich-Text Editor (exact same instance mounted across Focus Mode toggles) */}
-              <RichTextEditor
-                noteId={selectedNote.id}
-                initialHtml={selectedNote.contentHtml}
-                externalSyncVersion={externalSyncVersion}
-                readOnly={selectedNote.trashedAt !== null}
-                isZenMode={isZenMode}
-                recentSymbols={recentSymbols}
-                findOpen={findOpen}
-                findShowReplace={findShowReplace}
-                onOpenFind={(withReplace) => {
-                  setFindOpen(true);
-                  setFindShowReplace(
-                    withReplace && selectedNote.trashedAt === null,
-                  );
-                }}
-                onToggleFindShowReplace={() =>
-                  setFindShowReplace((prev) => !prev)
-                }
-                onCloseFind={() => setFindOpen(false)}
-                onUseSymbol={handleUseSymbol}
-                onChangeHtml={handleContentChange}
-                getImage={getImageById}
-                onSaveImage={handleSaveImage}
-                pendingInsertRequest={pendingInsertRequest}
-                onInsertConsumed={handleInsertConsumed}
-              />
+              {/* Rich-Text Editor + optional collapsible Outline (exact same editor instance mounted across Focus Mode & Outline toggles) */}
+              <div className="flex min-h-0 flex-1 overflow-hidden">
+                <RichTextEditor
+                  noteId={selectedNote.id}
+                  initialHtml={selectedNote.contentHtml}
+                  externalSyncVersion={externalSyncVersion}
+                  readOnly={selectedNote.trashedAt !== null}
+                  isZenMode={isZenMode}
+                  recentSymbols={recentSymbols}
+                  findOpen={findOpen}
+                  findShowReplace={findShowReplace}
+                  onOpenFind={(withReplace) => {
+                    setFindOpen(true);
+                    setFindShowReplace(
+                      withReplace && selectedNote.trashedAt === null,
+                    );
+                  }}
+                  onToggleFindShowReplace={() =>
+                    setFindShowReplace((prev) => !prev)
+                  }
+                  onCloseFind={() => setFindOpen(false)}
+                  onUseSymbol={handleUseSymbol}
+                  onChangeHtml={handleContentChange}
+                  getImage={getImageById}
+                  onSaveImage={handleSaveImage}
+                  pendingInsertRequest={pendingInsertRequest}
+                  onInsertConsumed={handleInsertConsumed}
+                  editorFontSizePx={editorFontSize}
+                  onDebouncedTextStats={setEditorTextStats}
+                  onOutlineChange={setOutlineHeadings}
+                  scrollToHeadingRequest={scrollToHeadingRequest}
+                />
+                {!isZenMode && outlineOpen && (
+                  <NoteOutlinePanel
+                    headings={outlineHeadings}
+                    onSelectHeading={handleSelectOutlineHeading}
+                    onClose={() => setOutlineOpen(false)}
+                  />
+                )}
+              </div>
 
-              {/* Subtle Footer */}
-              <footer className="no-print px-6 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <div className="flex items-center gap-2 font-mono tabular-nums">
-                  <span>
-                    {wordStats.words}{' '}
-                    {wordStats.words === 1 ? 'word' : 'words'}
+              {/* Brief action toast (Duplicate / Move to Notebook) */}
+              {actionToast && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="action-toast"
+                  className="no-print pointer-events-none fixed bottom-12 right-5 z-40 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-3 py-1.5 text-xs font-medium shadow-md"
+                >
+                  {actionToast}
+                </div>
+              )}
+
+              {/* Slim Live Editor Status Footer */}
+              <footer className="no-print px-4 sm:px-6 py-1.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                  {(() => {
+                    const activeStats = editorTextStats ?? wordStats;
+                    return (
+                      <span className="font-mono">
+                        {activeStats.words}{' '}
+                        {activeStats.words === 1 ? 'word' : 'words'}
+                        <span aria-hidden="true" className="mx-1.5">
+                          ·
+                        </span>
+                        {activeStats.chars}{' '}
+                        {activeStats.chars === 1 ? 'char' : 'chars'}
+                      </span>
+                    );
+                  })()}
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+                    |
                   </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {wordStats.chars}{' '}
-                    {wordStats.chars === 1 ? 'character' : 'characters'}
+                  <span data-testid="save-status">
+                    {saveState === 'saving'
+                      ? 'Saving…'
+                      : `Saved locally • ${formatSavedAgo(lastSavedAt ?? selectedNote.updatedAt, nowTick)}`}
                   </span>
+                  {security.enabled && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="text-slate-300 dark:text-slate-700"
+                      >
+                        |
+                      </span>
+                      <span
+                        title="Local AES-GCM vault encryption is active"
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-900/60"
+                      >
+                        <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                        <span>Encrypted</span>
+                      </span>
+                    </>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <span>
-                    {security.enabled
-                      ? 'AES-GCM Encrypted'
-                      : 'Local IndexedDB'}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span data-testid="save-status">
-                    {saveState === 'saving' ? 'Saving…' : 'Saved locally'}
-                  </span>
+                <div
+                  role="group"
+                  aria-label="Editor reading font size"
+                  className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-0.5 shrink-0"
+                >
+                  {EDITOR_FONT_SIZE_PRESETS.map((preset) => {
+                    const active = editorFontSize === preset.value;
+                    return (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        onClick={() => handleChangeEditorFontSize(preset.value)}
+                        aria-pressed={active}
+                        title={preset.title}
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium leading-tight transition-colors ${
+                          active
+                            ? 'bg-cyan-700 text-white dark:bg-cyan-600'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </footer>
             </>
