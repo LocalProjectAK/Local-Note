@@ -211,10 +211,13 @@ export default function App() {
     isOnline,
     updateStatus,
     updateMessage,
+    downloadProgress,
     hasWaitingUpdate,
     triggerInstall,
     checkForUpdate,
     applyUpdate,
+    cancelDownload,
+    confirmReloadNow,
     ignoreUpdate,
     dismissUpdateNotice,
   } = usePWAInstall();
@@ -1922,7 +1925,10 @@ export default function App() {
                 type="button"
                 onClick={() => void checkForUpdate()}
                 disabled={
-                  updateStatus === 'checking' || updateStatus === 'updating'
+                  updateStatus === 'checking' ||
+                  updateStatus === 'downloading' ||
+                  updateStatus === 'ready-to-reload' ||
+                  updateStatus === 'applying'
                 }
                 aria-label={
                   hasWaitingUpdate ? 'Update available — check update' : 'Update'
@@ -1937,7 +1943,9 @@ export default function App() {
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 ${
-                    updateStatus === 'checking' || updateStatus === 'updating'
+                    updateStatus === 'checking' ||
+                    updateStatus === 'downloading' ||
+                    updateStatus === 'applying'
                       ? 'animate-spin'
                       : ''
                   }`}
@@ -3106,12 +3114,29 @@ export default function App() {
 
       <UpdateModal
         open={
-          updateStatus === 'update-available' || updateStatus === 'updating'
+          updateStatus === 'update-available' ||
+          updateStatus === 'downloading' ||
+          updateStatus === 'download-error' ||
+          updateStatus === 'ready-to-reload' ||
+          updateStatus === 'applying'
         }
-        updating={updateStatus === 'updating'}
-        errorMessage={updateStatus === 'error' ? updateMessage : null}
+        phase={
+          updateStatus === 'downloading'
+            ? 'downloading'
+            : updateStatus === 'download-error'
+              ? 'error'
+              : updateStatus === 'ready-to-reload'
+                ? 'ready'
+                : updateStatus === 'applying'
+                  ? 'applying'
+                  : 'available'
+        }
+        progress={downloadProgress}
+        errorMessage={updateStatus === 'download-error' ? updateMessage : null}
         onAgree={() => void applyUpdate()}
+        onCancel={cancelDownload}
         onIgnore={ignoreUpdate}
+        onReloadNow={() => void confirmReloadNow(flushPendingSaves)}
       />
 
       {updateMessage &&

@@ -2,13 +2,21 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {registerSW} from 'virtual:pwa-register';
 import {
   PINNED_CACHE_NAME,
+  UPDATE_FETCH_HEADER,
   areSnapshotsIdentical,
+  buildAppReloadUrl,
   extractAppShellAssetUrls,
   getCanonicalIndexUrl,
   isInstalledAppWindow,
   normalizeSameOriginUrls,
   type UpdateCheckStatus,
+  type UpdateDownloadProgress,
 } from '../utils/pwaUpdateUtils';
+import {
+  cleanupStagedCache,
+  commitStagedUpdate,
+  stagePinnedUpdate,
+} from '../utils/pwaStaging';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -91,11 +99,25 @@ export function usePWAInstall() {
   );
   const [updateStatus, setUpdateStatus] = useState<UpdateCheckStatus>('idle');
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [downloadProgress, setDownloadProgress] =
+    useState<UpdateDownloadProgress | null>(null);
   const [hasWaitingUpdate, setHasWaitingUpdate] = useState(false);
 
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const pendingServerUrlsRef = useRef<string[]>([]);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const approvedReloadRef = useRef(false);
+  const hasTriggeredReloadRef = useRef(false);
+
+  const performAppReload = useCallback(() => {
+    const ensureApp = isInstalledAppWindow();
+    const targetUrl = buildAppReloadUrl(window.location.href, ensureApp);
+    if (targetUrl !== window.location.href) {
+      window.location.replace(targetUrl);
+    } else {
+      window.location.reload();
+    }
+  }, []);
 
   useEffect(() => {
     const isStandalone =
@@ -107,6 +129,9 @@ export function usePWAInstall() {
 
     const ua = window.navigator.userAgent.toLowerCase();
     setIsIOS(/iphone|ipad|ipod/.test(ua));
+
+    // Clean up any leftover abandoned staging cache from an interrupted session
+    void cleanupStagedCache();
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -181,9 +206,10 @@ export function usePWAInstall() {
 
     if ('serviceWorker' in navigator) {
       const handleControllerChange = () => {
-        if (approvedReloadRef.current) {
+        if (approvedReloadRef.current && !hasTriggeredReloadRef.current) {
+          hasTriggeredReloadRef.current = true;
           approvedReloadRef.current = false;
-          window.location.reload();
+          performAppReload();
         }
       };
       navigator.serviceWorker.addEventListener(
@@ -243,7 +269,7 @@ export function usePWAInstall() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [performAppReload]);
 
   const triggerInstall = async (): Promise<'accepted' | 'dismissed' | 'fallback'> => {
     if (!deferredPrompt) {
@@ -259,9 +285,17 @@ export function usePWAInstall() {
   };
 
   const checkForUpdate = useCallback(async () => {
-    if (updateStatus === 'checking' || updateStatus === 'updating') return;
+    if (
+      updateStatus === 'checking' ||
+      updateStatus === 'downloading' ||
+      updateStatus === 'ready-to-reload' ||
+      updateStatus === 'applying'
+    ) {
+      return;
+    }
     setUpdateStatus('checking');
     setUpdateMessage(null);
+    setDownloadProgress(null);
     pendingServerUrlsRef.current = [];
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -310,11 +344,13 @@ export function usePWAInstall() {
           serverRes = await fetch(indexUrl, {
             cache: 'no-store',
             credentials: 'same-origin',
+            headers: {[UPDATE_FETCH_HEADER]: '1'},
           });
           if (!serverRes.ok) {
             serverRes = await fetch(scope, {
               cache: 'no-store',
               credentials: 'same-origin',
+              headers: {[UPDATE_FETCH_HEADER]: '1'},
             });
           }
           if (!serverRes.ok) {
@@ -406,7 +442,29 @@ export function usePWAInstall() {
   }, [updateStatus]);
 
   const ignoreUpdate = useCallback(() => {
+    if (
+      updateStatus === 'downloading' ||
+      updateStatus === 'ready-to-reload' ||
+      updateStatus === 'applying'
+    ) {
+      return;
+    }
     pendingServerUrlsRef.current = [];
+    setDownloadProgress(null);
+    setUpdateStatus('idle');
+    setUpdateMessage(null);
+    if (updateStatus === 'download-error') {
+      void cleanupStagedCache();
+    }
+  }, [updateStatus]);
+
+  const cancelDownload = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    void cleanupStagedCache();
+    setDownloadProgress(null);
     setUpdateStatus('idle');
     setUpdateMessage(null);
   }, []);
@@ -422,9 +480,30 @@ export function usePWAInstall() {
     }
   }, [updateStatus]);
 
+  /**
+   * Step 2: Downloads all new app-shell files into pinned-app-cache-staging
+   * with real streamed progress. Does NOT touch pinned-app-cache or reload.
+   */
   const applyUpdate = useCallback(async () => {
-    setUpdateStatus('updating');
+    if (updateStatus === 'downloading' || updateStatus === 'applying') return;
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setUpdateStatus('downloading');
     setUpdateMessage(null);
+    setDownloadProgress({
+      completedFiles: 0,
+      totalFiles: 1,
+      currentFile: 'index.html',
+      receivedBytes: 0,
+      totalBytes: null,
+      percent: 0,
+      mode: 'files',
+    });
 
     try {
       const registration =
@@ -433,11 +512,6 @@ export function usePWAInstall() {
           ? await navigator.serviceWorker.getRegistration().catch(() => undefined)
           : undefined);
       const waitingWorker = registration?.waiting ?? null;
-      const activeWorker =
-        registration?.active ??
-        ('serviceWorker' in navigator
-          ? navigator.serviceWorker.controller
-          : null);
 
       let extraUrls = [...pendingServerUrlsRef.current];
       if (waitingWorker) {
@@ -453,105 +527,115 @@ export function usePWAInstall() {
         }
       }
 
-      let updateResult: {status: 'updated' | 'error'; message?: string} | null =
-        null;
-
-      if (activeWorker) {
-        updateResult = await postMessageWithReply(
-          activeWorker,
-          {type: 'APPLY_PINNED_UPDATE', urls: extraUrls},
-          60_000,
-        );
-      }
-
-      // Direct atomic client fallback if SW messaging unavailable
-      if (!updateResult) {
-        const scope = getAppScopeUrl();
-        const indexUrl = getCanonicalIndexUrl(scope);
-        const indexRes = await fetch(indexUrl, {
-          cache: 'no-store',
-          credentials: 'same-origin',
-        });
-        if (!indexRes.ok) {
-          throw new Error('Could not download the latest version.');
-        }
-        const html = await indexRes.clone().text();
-        const extracted = extractAppShellAssetUrls(html, scope);
-        const urls = normalizeSameOriginUrls(
-          [indexUrl, scope, ...extracted, ...extraUrls],
-          scope,
-        );
-        const staged = new Map<string, Response>([
-          [indexUrl, indexRes.clone()],
-          [scope, indexRes.clone()],
-        ]);
-        for (const url of urls) {
-          if (url === indexUrl || url === scope) continue;
-          const res = await fetch(url, {
-            cache: 'no-store',
-            credentials: 'same-origin',
-          });
-          if (!res.ok) {
-            if (extracted.includes(url)) {
-              throw new Error('Could not download all required app files.');
-            }
-            continue;
-          }
-          staged.set(url, res);
-        }
-        const pinnedCache = await caches.open(PINNED_CACHE_NAME);
-        const oldKeys = await pinnedCache.keys();
-        for (const [url, res] of staged.entries()) {
-          await pinnedCache.put(url, res);
-        }
-        for (const oldReq of oldKeys) {
-          if (!staged.has(oldReq.url)) {
-            await pinnedCache.delete(oldReq);
-          }
-        }
-        updateResult = {status: 'updated'};
-      }
-
-      if (updateResult.status !== 'updated') {
-        setUpdateStatus('error');
-        setUpdateMessage(
-          updateResult.message ||
-            'Update failed. Your current installed version was kept.',
-        );
+      if (controller.signal.aborted) {
+        await cleanupStagedCache();
         return;
       }
 
-      // Activate waiting SW only AFTER user explicitly clicked Agree
-      approvedReloadRef.current = true;
-      setHasWaitingUpdate(false);
-      if (waitingWorker) {
-        await postMessageWithReply(
-          waitingWorker,
-          {type: 'SKIP_WAITING'},
-          4000,
-        );
-        // Fallback reload if controllerchange does not fire promptly
-        setTimeout(() => {
-          if (approvedReloadRef.current) {
-            approvedReloadRef.current = false;
-            window.location.reload();
+      await stagePinnedUpdate({
+        scopeUrl: getAppScopeUrl(),
+        extraUrls,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (!controller.signal.aborted) {
+            setDownloadProgress(progress);
           }
-        }, 600);
+        },
+      });
+
+      if (controller.signal.aborted) {
+        await cleanupStagedCache();
         return;
       }
 
-      approvedReloadRef.current = false;
-      window.location.reload();
+      abortControllerRef.current = null;
+      setUpdateStatus('ready-to-reload');
+      setUpdateMessage(null);
     } catch (err) {
-      approvedReloadRef.current = false;
-      setUpdateStatus('error');
+      abortControllerRef.current = null;
+      const isAbort =
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError');
+      if (isAbort) {
+        await cleanupStagedCache();
+        setDownloadProgress(null);
+        setUpdateStatus('idle');
+        setUpdateMessage(null);
+        return;
+      }
+      setUpdateStatus('download-error');
       setUpdateMessage(
         err instanceof Error
           ? err.message
-          : 'Update failed. Your current installed version was kept.',
+          : 'Could not download the update. Your current installed version was kept.',
       );
     }
-  }, []);
+  }, [updateStatus]);
+
+  /**
+   * Step 3: Flushes pending note autosaves, swaps pinned-app-cache-staging
+   * atomically into pinned-app-cache, deletes staging cache, activates any
+   * waiting Service Worker, and reloads once preserving ?app=1.
+   */
+  const confirmReloadNow = useCallback(
+    async (onBeforeReload?: () => Promise<void> | void) => {
+      if (updateStatus === 'applying') return;
+      setUpdateStatus('applying');
+      setUpdateMessage(null);
+
+      try {
+        if (onBeforeReload) {
+          await onBeforeReload();
+        }
+
+        await commitStagedUpdate();
+
+        const registration =
+          registrationRef.current ??
+          ('serviceWorker' in navigator
+            ? await navigator.serviceWorker
+                .getRegistration()
+                .catch(() => undefined)
+            : undefined);
+        const waitingWorker = registration?.waiting ?? null;
+
+        hasTriggeredReloadRef.current = false;
+        approvedReloadRef.current = true;
+        setHasWaitingUpdate(false);
+
+        if (waitingWorker) {
+          await postMessageWithReply(
+            waitingWorker,
+            {type: 'SKIP_WAITING'},
+            4000,
+          );
+          setTimeout(() => {
+            if (approvedReloadRef.current && !hasTriggeredReloadRef.current) {
+              hasTriggeredReloadRef.current = true;
+              approvedReloadRef.current = false;
+              performAppReload();
+            }
+          }, 600);
+          return;
+        }
+
+        hasTriggeredReloadRef.current = true;
+        approvedReloadRef.current = false;
+        performAppReload();
+      } catch (err) {
+        approvedReloadRef.current = false;
+        hasTriggeredReloadRef.current = false;
+        setUpdateStatus('download-error');
+        setUpdateMessage(
+          err instanceof Error
+            ? err.message
+            : 'Could not apply the update. Your current installed version was kept.',
+        );
+      }
+    },
+    [performAppReload, updateStatus],
+  );
 
   return {
     canPromptInstall: !!deferredPrompt,
@@ -562,10 +646,13 @@ export function usePWAInstall() {
     isOnline,
     updateStatus,
     updateMessage,
+    downloadProgress,
     hasWaitingUpdate,
     triggerInstall,
     checkForUpdate,
     applyUpdate,
+    cancelDownload,
+    confirmReloadNow,
     ignoreUpdate,
     dismissUpdateNotice,
   };

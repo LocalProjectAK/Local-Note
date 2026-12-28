@@ -1,5 +1,6 @@
 import {
   PINNED_CACHE_NAME,
+  UPDATE_FETCH_HEADER,
   WEBSITE_CACHE_NAME,
   areSnapshotsIdentical,
   extractAppShellAssetUrls,
@@ -472,6 +473,9 @@ sw.addEventListener('fetch', (event) => {
 
   // Never intercept service worker script itself so manual update checks always see latest sw.js
   if (reqUrl.pathname.endsWith('/sw.js')) return;
+
+  // Never intercept explicit user-initiated update downloads so staging fetches real fresh files from 'self'
+  if (req.headers.get(UPDATE_FETCH_HEADER) === '1') return;
 
   event.respondWith(
     (async () => {

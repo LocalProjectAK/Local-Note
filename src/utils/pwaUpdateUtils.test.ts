@@ -6,6 +6,11 @@ import {
   getCanonicalIndexUrl,
   isAppUrl,
   normalizeSameOriginUrls,
+  PINNED_STAGING_CACHE_NAME,
+  formatTransferBytes,
+  getAssetDisplayName,
+  computeDownloadPercent,
+  buildAppReloadUrl,
 } from './pwaUpdateUtils';
 
 test('isAppUrl detects app=1 query param with root and subpath URLs', () => {
@@ -101,5 +106,74 @@ test('getCanonicalIndexUrl and normalizeSameOriginUrls handle trailing slashes c
       'https://user.github.io/local-note/',
     ),
     ['https://user.github.io/local-note/assets/app.js'],
+  );
+});
+
+test('staging cache constant and progress helpers compute honest percentages', () => {
+  assert.equal(PINNED_STAGING_CACHE_NAME, 'pinned-app-cache-staging');
+  assert.equal(formatTransferBytes(0), '0 B');
+  assert.equal(formatTransferBytes(420), '420 B');
+  assert.equal(formatTransferBytes(1536), '1.5 KB');
+  assert.equal(formatTransferBytes(1024 * 1024 * 1.4), '1.4 MB');
+
+  assert.equal(
+    getAssetDisplayName('https://user.github.io/local-note/assets/index-a1b2.js'),
+    'index-a1b2.js',
+  );
+  assert.equal(
+    getAssetDisplayName('https://user.github.io/local-note/'),
+    'index.html',
+  );
+
+  // Uses byte percentage when totalBytes is known
+  assert.deepEqual(
+    computeDownloadPercent({
+      completedFiles: 1,
+      totalFiles: 10,
+      receivedBytes: 500,
+      totalBytes: 1000,
+    }),
+    {percent: 50, mode: 'bytes'},
+  );
+
+  // Clamps bytes to 100% max
+  assert.deepEqual(
+    computeDownloadPercent({
+      completedFiles: 10,
+      totalFiles: 10,
+      receivedBytes: 1200,
+      totalBytes: 1000,
+    }),
+    {percent: 100, mode: 'bytes'},
+  );
+
+  // Falls back strictly to completedFiles / totalFiles when Content-Length is missing
+  assert.deepEqual(
+    computeDownloadPercent({
+      completedFiles: 5,
+      totalFiles: 14,
+      receivedBytes: 204800,
+      totalBytes: null,
+    }),
+    {percent: 36, mode: 'files'},
+  );
+});
+
+test('buildAppReloadUrl preserves ?app=1 query parameter cleanly', () => {
+  assert.equal(
+    buildAppReloadUrl('https://user.github.io/local-note/?app=1', false),
+    'https://user.github.io/local-note/?app=1',
+  );
+  assert.equal(
+    buildAppReloadUrl('https://user.github.io/local-note/?app=1&foo=bar#top', true),
+    'https://user.github.io/local-note/?app=1&foo=bar#top',
+  );
+  assert.equal(
+    buildAppReloadUrl('https://user.github.io/local-note/', true),
+    'https://user.github.io/local-note/?app=1',
+  );
+  assert.equal(
+    buildAppReloadUrl('https://user.github.io/local-note/', false),
+    'https://user.github.io/local-note/',
   );
 });

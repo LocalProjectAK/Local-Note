@@ -1,5 +1,7 @@
 export const PINNED_CACHE_NAME = 'pinned-app-cache';
+export const PINNED_STAGING_CACHE_NAME = 'pinned-app-cache-staging';
 export const WEBSITE_CACHE_NAME = 'website-live-cache';
+export const UPDATE_FETCH_HEADER = 'X-LocalNote-Update-Fetch';
 export const APP_QUERY_PARAM = 'app';
 export const APP_QUERY_VALUE = '1';
 
@@ -9,8 +11,84 @@ export type UpdateCheckStatus =
   | 'offline'
   | 'up-to-date'
   | 'update-available'
-  | 'updating'
+  | 'downloading'
+  | 'download-error'
+  | 'ready-to-reload'
+  | 'applying'
   | 'error';
+
+export interface UpdateDownloadProgress {
+  completedFiles: number;
+  totalFiles: number;
+  currentFile: string;
+  receivedBytes: number;
+  totalBytes: number | null;
+  percent: number;
+  mode: 'bytes' | 'files';
+}
+
+export function formatTransferBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb < 100 ? mb.toFixed(1) : Math.round(mb)} MB`;
+  const gb = mb / 1024;
+  return `${gb.toFixed(2)} GB`;
+}
+
+export function getAssetDisplayName(url: string, scopeUrl?: string): string {
+  try {
+    const parsed = new URL(url, scopeUrl || 'https://local.invalid');
+    if (parsed.pathname.endsWith('/')) return 'index.html';
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const last = segments[segments.length - 1];
+    if (!last) return 'index.html';
+    return decodeURIComponent(last);
+  } catch {
+    return 'app file';
+  }
+}
+
+export function computeDownloadPercent(params: {
+  completedFiles: number;
+  totalFiles: number;
+  receivedBytes: number;
+  totalBytes: number | null;
+}): {percent: number; mode: 'bytes' | 'files'} {
+  const {completedFiles, totalFiles, receivedBytes, totalBytes} = params;
+  if (totalBytes !== null && Number.isFinite(totalBytes) && totalBytes > 0) {
+    const pct = Math.round((Math.max(0, receivedBytes) / totalBytes) * 100);
+    return {
+      percent: Math.max(0, Math.min(100, pct)),
+      mode: 'bytes',
+    };
+  }
+  if (totalFiles > 0) {
+    const pct = Math.round((Math.max(0, completedFiles) / totalFiles) * 100);
+    return {
+      percent: Math.max(0, Math.min(100, pct)),
+      mode: 'files',
+    };
+  }
+  return {percent: 0, mode: 'files'};
+}
+
+export function buildAppReloadUrl(
+  currentHref: string,
+  ensureAppParam: boolean,
+): string {
+  try {
+    const parsed = new URL(currentHref);
+    if (ensureAppParam && parsed.searchParams.get(APP_QUERY_PARAM) !== APP_QUERY_VALUE) {
+      parsed.searchParams.set(APP_QUERY_PARAM, APP_QUERY_VALUE);
+    }
+    return parsed.href;
+  } catch {
+    return currentHref;
+  }
+}
 
 export function isAppUrl(urlLike: string): boolean {
   try {
