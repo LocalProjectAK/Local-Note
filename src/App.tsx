@@ -269,7 +269,18 @@ export default function App() {
   const [moveMenuOpen, setMoveMenuOpen] = useState(false);
   const moveMenuRef = useRef<HTMLDivElement>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
-  const actionToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+  const [actionToastFading, setActionToastFading] = useState(false);
+  const actionToastFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const actionToastClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const [updateNoticeFading, setUpdateNoticeFading] = useState(false);
+  const updateNoticeFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const updateNoticeClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const [selectMode, setSelectMode] = useState(false);
@@ -378,24 +389,90 @@ export default function App() {
     }
   }, [maybeRecordNoteSnapshot]);
 
-  const showActionToast = useCallback((message: string) => {
-    setActionToast(message);
-    if (actionToastTimerRef.current) {
-      clearTimeout(actionToastTimerRef.current);
+  const clearActionToastTimers = useCallback(() => {
+    if (actionToastFadeTimerRef.current) {
+      clearTimeout(actionToastFadeTimerRef.current);
+      actionToastFadeTimerRef.current = null;
     }
-    actionToastTimerRef.current = setTimeout(() => {
-      setActionToast(null);
-      actionToastTimerRef.current = null;
-    }, 2600);
+    if (actionToastClearTimerRef.current) {
+      clearTimeout(actionToastClearTimerRef.current);
+      actionToastClearTimerRef.current = null;
+    }
   }, []);
+
+  const clearUpdateNoticeTimers = useCallback(() => {
+    if (updateNoticeFadeTimerRef.current) {
+      clearTimeout(updateNoticeFadeTimerRef.current);
+      updateNoticeFadeTimerRef.current = null;
+    }
+    if (updateNoticeClearTimerRef.current) {
+      clearTimeout(updateNoticeClearTimerRef.current);
+      updateNoticeClearTimerRef.current = null;
+    }
+  }, []);
+
+  const showActionToast = useCallback(
+    (message: string) => {
+      clearActionToastTimers();
+      setActionToastFading(false);
+      setActionToast(message);
+      actionToastFadeTimerRef.current = setTimeout(() => {
+        actionToastFadeTimerRef.current = null;
+        setActionToastFading(true);
+        actionToastClearTimerRef.current = setTimeout(() => {
+          actionToastClearTimerRef.current = null;
+          setActionToast(null);
+          setActionToastFading(false);
+        }, 250);
+      }, 3500);
+    },
+    [clearActionToastTimers],
+  );
+
+  const showUpdateNotice =
+    Boolean(updateMessage) &&
+    (updateStatus === 'offline' ||
+      updateStatus === 'up-to-date' ||
+      updateStatus === 'error');
+
+  const handleDismissUpdateNotice = useCallback(() => {
+    clearUpdateNoticeTimers();
+    setUpdateNoticeFading(false);
+    dismissUpdateNotice();
+  }, [clearUpdateNoticeTimers, dismissUpdateNotice]);
+
+  useEffect(() => {
+    clearUpdateNoticeTimers();
+    setUpdateNoticeFading(false);
+    if (!showUpdateNotice) {
+      return;
+    }
+    updateNoticeFadeTimerRef.current = setTimeout(() => {
+      updateNoticeFadeTimerRef.current = null;
+      setUpdateNoticeFading(true);
+      updateNoticeClearTimerRef.current = setTimeout(() => {
+        updateNoticeClearTimerRef.current = null;
+        setUpdateNoticeFading(false);
+        dismissUpdateNotice();
+      }, 250);
+    }, 3500);
+    return () => {
+      clearUpdateNoticeTimers();
+    };
+  }, [
+    showUpdateNotice,
+    updateMessage,
+    updateStatus,
+    clearUpdateNoticeTimers,
+    dismissUpdateNotice,
+  ]);
 
   useEffect(() => {
     return () => {
-      if (actionToastTimerRef.current) {
-        clearTimeout(actionToastTimerRef.current);
-      }
+      clearActionToastTimers();
+      clearUpdateNoticeTimers();
     };
-  }, []);
+  }, [clearActionToastTimers, clearUpdateNoticeTimers]);
 
   // Periodic tick to keep "Saved locally • just now / Xm ago" current
   useEffect(() => {
@@ -573,8 +650,10 @@ export default function App() {
     setMoveMenuOpen(false);
     setOutlineOpen(false);
     setOutlineHeadings([]);
+    clearActionToastTimers();
+    setActionToastFading(false);
     setActionToast(null);
-  }, [security.enabled, flushPendingSaves]);
+  }, [security.enabled, flushPendingSaves, clearActionToastTimers]);
 
   // Auto-lock inactivity timer
   useEffect(() => {
@@ -2928,7 +3007,11 @@ export default function App() {
                   role="status"
                   aria-live="polite"
                   data-testid="action-toast"
-                  className="no-print pointer-events-none fixed bottom-12 right-5 z-40 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-3 py-1.5 text-xs font-medium shadow-md"
+                  className={`no-print pointer-events-none fixed bottom-16 right-4 z-40 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-3 py-1.5 text-xs font-medium shadow-md transition-all duration-200 ease-out ${
+                    actionToastFading
+                      ? 'opacity-0 translate-y-1'
+                      : 'opacity-100 translate-y-0'
+                  }`}
                 >
                   {actionToast}
                 </div>
@@ -3139,35 +3222,36 @@ export default function App() {
         onReloadNow={() => void confirmReloadNow(flushPendingSaves)}
       />
 
-      {updateMessage &&
-        (updateStatus === 'offline' ||
-          updateStatus === 'up-to-date' ||
-          updateStatus === 'error') && (
-          <div
-            role="status"
-            data-testid="app-update-notice"
-            className={`no-print fixed bottom-4 right-4 z-50 max-w-sm flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg ${
-              updateStatus === 'up-to-date'
-                ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200'
-                : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/90 text-amber-900 dark:text-amber-200'
-            }`}
+      {showUpdateNotice && (
+        <div
+          role="status"
+          data-testid="app-update-notice"
+          className={`no-print fixed bottom-16 right-4 z-50 max-w-sm flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg transition-all duration-200 ease-out ${
+            updateNoticeFading
+              ? 'opacity-0 translate-y-1 pointer-events-none'
+              : 'opacity-100 translate-y-0'
+          } ${
+            updateStatus === 'up-to-date'
+              ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200'
+              : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/90 text-amber-900 dark:text-amber-200'
+          }`}
+        >
+          {updateStatus === 'up-to-date' ? (
+            <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          ) : (
+            <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          )}
+          <span>{updateMessage}</span>
+          <button
+            type="button"
+            onClick={handleDismissUpdateNotice}
+            aria-label="Dismiss update message"
+            className="ml-1 p-0.5 rounded opacity-70 hover:opacity-100"
           >
-            {updateStatus === 'up-to-date' ? (
-              <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            )}
-            <span>{updateMessage}</span>
-            <button
-              type="button"
-              onClick={dismissUpdateNotice}
-              aria-label="Dismiss update message"
-              className="ml-1 p-0.5 rounded opacity-70 hover:opacity-100"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <TrashRetentionModal
         open={pendingTrashNoteId !== null || pendingBulkTrashIds !== null}
