@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ClipboardCopy,
   Clock,
   Copy,
   Download,
@@ -18,6 +19,7 @@ import {
   Maximize2,
   Minimize2,
   Moon,
+  MoreHorizontal,
   PanelLeft,
   Pencil,
   Pin,
@@ -123,7 +125,14 @@ import type {
   TrashRetentionDays,
 } from './types/notebook';
 import {base64ToBytes, deriveAesKey, verifyKey} from './utils/crypto';
-import {countWordsAndChars, htmlToPlainText} from './utils/exportUtils';
+import {
+  buildPlainTextExport,
+  countWordsAndChars,
+  escapeHtml,
+  htmlToPlainText,
+  sanitizeHtmlForPreview,
+  type HtmlExportSection,
+} from './utils/exportUtils';
 import type {ImportedNoteDraft} from './utils/fileImporters';
 import {
   editorImageUrlRegistry,
@@ -266,8 +275,9 @@ export default function App() {
     pos: number;
   } | null>(null);
   const scrollSeqRef = useRef(0);
-  const [moveMenuOpen, setMoveMenuOpen] = useState(false);
-  const moveMenuRef = useRef<HTMLDivElement>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [moveSubmenuOpen, setMoveSubmenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [actionToastFading, setActionToastFading] = useState(false);
   const actionToastFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -482,21 +492,24 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  // Close Move to Notebook dropdown on outside click or Escape
+  // Close ••• Note Actions dropdown on outside click or Escape
   useEffect(() => {
-    if (!moveMenuOpen) return;
+    if (!moreMenuOpen) {
+      setMoveSubmenuOpen(false);
+      return;
+    }
     const handleOutside = (e: MouseEvent) => {
       if (
-        moveMenuRef.current &&
-        !moveMenuRef.current.contains(e.target as Node)
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target as Node)
       ) {
-        setMoveMenuOpen(false);
+        setMoreMenuOpen(false);
       }
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        setMoveMenuOpen(false);
+        setMoreMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -505,7 +518,7 @@ export default function App() {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleEsc);
     };
-  }, [moveMenuOpen]);
+  }, [moreMenuOpen]);
 
   const handleChangeEditorFontSize = useCallback((next: EditorFontSize) => {
     setEditorFontSize(next);
@@ -647,7 +660,8 @@ export default function App() {
     setImportExportOpen(false);
     setExportRequest(null);
     setPendingInsertRequest(null);
-    setMoveMenuOpen(false);
+    setMoreMenuOpen(false);
+    setMoveSubmenuOpen(false);
     setOutlineOpen(false);
     setOutlineHeadings([]);
     clearActionToastTimers();
@@ -881,7 +895,8 @@ export default function App() {
   }, [visibleNotes, selectedNoteId]);
 
   useEffect(() => {
-    setMoveMenuOpen(false);
+    setMoreMenuOpen(false);
+    setMoveSubmenuOpen(false);
     setEditorTextStats(null);
     if (!selectedNote) {
       setIsZenMode(false);
@@ -1280,6 +1295,55 @@ export default function App() {
     showActionToast('Note duplicated');
   };
 
+  const handleCopyNote = async (source: Note) => {
+    const draft = pendingNotesRef.current.get(source.id) ?? source;
+    const title = draft.title.trim() || 'Untitled Note';
+    const notebookName = notebooksById.get(draft.notebookId)?.name;
+    const safeBodyHtml = sanitizeHtmlForPreview(draft.contentHtml || '');
+    const htmlPayload = `<h1>${escapeHtml(title)}</h1>${safeBodyHtml}`;
+    const plainPayload = buildPlainTextExport(
+      [
+        {
+          title,
+          notebookName,
+          updatedAt: draft.updatedAt,
+          contentHtml: draft.contentHtml || '',
+        },
+      ],
+      {
+        includeDivider: false,
+        includeMeta: false,
+        pageBreakBetweenNotes: false,
+      },
+    ).trim();
+
+    try {
+      if (
+        typeof ClipboardItem !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.write === 'function'
+      ) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': new Blob([htmlPayload], {type: 'text/html'}),
+            'text/plain': new Blob([plainPayload], {type: 'text/plain'}),
+          }),
+        ]);
+        showActionToast('Copied to clipboard');
+        return;
+      }
+    } catch {
+      // Fall through to plain-text clipboard write
+    }
+
+    try {
+      await navigator.clipboard.writeText(plainPayload);
+      showActionToast('Copied to clipboard');
+    } catch {
+      showActionToast('Could not copy to clipboard');
+    }
+  };
+
   // Trash / Restore / Permanent Delete Note
   const handleMoveToTrash = async (note: Note) => {
     const existingTimer = saveTimersRef.current.get(note.id);
@@ -1468,6 +1532,31 @@ export default function App() {
       setNotes(sourceNotes);
     }
     exitSelectMode();
+  };
+
+  const handleBulkExportZip = () => {
+    if (selectedBulkNotes.length === 0) return;
+    const count = selectedBulkNotes.length;
+    const sections: HtmlExportSection[] = selectedBulkNotes.map((note) => {
+      const draft = pendingNotesRef.current.get(note.id) ?? note;
+      return {
+        title: draft.title || 'Untitled Note',
+        notebookName: notebooksById.get(draft.notebookId)?.name,
+        updatedAt: draft.updatedAt,
+        contentHtml: draft.contentHtml,
+      };
+    });
+    const scopeLabel = `Selected Notes (${count})`;
+    setImportExportOpen(false);
+    setExportRequest({
+      format: 'zip',
+      filename: `Selected_Notes_${count}.zip`,
+      documentTitle: scopeLabel,
+      sections,
+      isNotebook: true,
+      notebookName: scopeLabel,
+      scopeLabel,
+    });
   };
 
   const handleBulkTrash = () => {
@@ -1956,6 +2045,19 @@ export default function App() {
 
           {/* Header Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {security.enabled && (
+              <button
+                type="button"
+                onClick={() => void handleLockVault()}
+                aria-label="Lock Vault Now"
+                title="Lock Vault Now"
+                data-testid="instant-lock-btn"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
+              >
+                <Lock className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setBackupModalOpen(true)}
@@ -1985,19 +2087,6 @@ export default function App() {
               )}
               <span className="hidden sm:inline">Security</span>
             </button>
-
-            {security.enabled && (
-              <button
-                type="button"
-                onClick={() => void handleLockVault()}
-                aria-label="Lock"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg bg-slate-900 dark:bg-cyan-600 text-white text-xs font-medium hover:bg-slate-800 dark:hover:bg-cyan-700 whitespace-nowrap shrink-0"
-                title="Lock Vault Now"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Lock</span>
-              </button>
-            )}
 
             {isInstalled || isAppMode ? (
               <button
@@ -2427,6 +2516,7 @@ export default function App() {
                 onMove={(nbId) => void handleBulkMove(nbId)}
                 onTag={(tag, mode) => void handleBulkTag(tag, mode)}
                 onTogglePin={() => void handleBulkPin()}
+                onExportZip={handleBulkExportZip}
                 onTrash={handleBulkTrash}
               />
             )}
@@ -2643,136 +2733,33 @@ export default function App() {
                     >
                       <ArrowLeft className="w-4 h-4" />
                     </button>
-
-                    <label htmlFor="editor-notebook-select" className="sr-only">
-                      Notebook
-                    </label>
-                    <select
-                      id="editor-notebook-select"
-                      value={selectedNote.notebookId}
-                      disabled={selectedNote.trashedAt !== null}
-                      onChange={(e) =>
-                        void handleMoveNoteNotebook(e.target.value)
-                      }
-                      className="h-8 px-2.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-600/40 max-w-[175px] truncate"
-                    >
-                      {notebooks.map((nb) => (
-                        <option key={nb.id} value={nb.id}>
-                          {nb.name}
-                        </option>
-                      ))}
-                    </select>
                   </div>
 
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 ml-auto">
                     {selectedNote.trashedAt === null && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleDuplicateNote(selectedNote)}
-                          aria-label="Duplicate note"
-                          title="Duplicate note (clones embedded images)"
-                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-                        >
-                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span className="hidden lg:inline">Duplicate</span>
-                        </button>
-
-                        <div ref={moveMenuRef} className="relative">
-                          <button
-                            type="button"
-                            onClick={() => setMoveMenuOpen((prev) => !prev)}
-                            aria-haspopup="menu"
-                            aria-expanded={moveMenuOpen}
-                            aria-label="Move to Notebook"
-                            title="Move note to another notebook"
-                            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-                          >
-                            <FolderInput
-                              className="w-3.5 h-3.5"
-                              aria-hidden="true"
-                            />
-                            <span className="hidden lg:inline">Move</span>
-                          </button>
-
-                          {moveMenuOpen && (
-                            <div
-                              role="menu"
-                              aria-label="Move to another notebook"
-                              className="absolute right-0 mt-1.5 w-48 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1 z-30"
-                            >
-                              {notebooks.filter(
-                                (nb) => nb.id !== selectedNote.notebookId,
-                              ).length === 0 ? (
-                                <p className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
-                                  No other notebooks yet.
-                                </p>
-                              ) : (
-                                notebooks
-                                  .filter(
-                                    (nb) => nb.id !== selectedNote.notebookId,
-                                  )
-                                  .map((nb) => {
-                                    const colorMeta = getNotebookColorMeta(
-                                      nb.color,
-                                    );
-                                    return (
-                                      <button
-                                        key={nb.id}
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={() => {
-                                          setMoveMenuOpen(false);
-                                          void handleMoveNoteNotebook(
-                                            nb.id,
-                                            true,
-                                          );
-                                        }}
-                                        className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                      >
-                                        <span
-                                          className={`shrink-0 ${colorMeta.textClass}`}
-                                        >
-                                          <NotebookIconGlyph
-                                            icon={nb.icon}
-                                            className="w-3.5 h-3.5"
-                                          />
-                                        </span>
-                                        <span className="truncate">
-                                          {nb.name}
-                                        </span>
-                                      </button>
-                                    );
-                                  })
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => void handleTogglePinNote(selectedNote)}
-                          aria-label={
-                            selectedNote.isPinned ? 'Unpin note' : 'Pin note'
-                          }
-                          aria-pressed={Boolean(selectedNote.isPinned)}
-                          title={
-                            selectedNote.isPinned
-                              ? 'Unpin from top of list'
-                              : 'Pin to top of list'
-                          }
-                          className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                            selectedNote.isPinned
-                              ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          <Pin className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">
-                            {selectedNote.isPinned ? 'Pinned' : 'Pin'}
-                          </span>
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => void handleTogglePinNote(selectedNote)}
+                        aria-label={
+                          selectedNote.isPinned ? 'Unpin note' : 'Pin note'
+                        }
+                        aria-pressed={Boolean(selectedNote.isPinned)}
+                        title={
+                          selectedNote.isPinned
+                            ? 'Unpin from top of list'
+                            : 'Pin to top of list'
+                        }
+                        className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                          selectedNote.isPinned
+                            ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        <Pin className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">
+                          {selectedNote.isPinned ? 'Pinned' : 'Pin'}
+                        </span>
+                      </button>
                     )}
 
                     <button
@@ -2789,17 +2776,6 @@ export default function App() {
                     >
                       <ListTree className="w-3.5 h-3.5" aria-hidden="true" />
                       <span className="hidden sm:inline">Outline</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleOpenHistory()}
-                      aria-label="Version History"
-                      title="View local version history snapshots"
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">History</span>
                     </button>
 
                     <button
@@ -2833,7 +2809,7 @@ export default function App() {
                       <span>Export</span>
                     </button>
 
-                    {selectedNote.trashedAt !== null ? (
+                    {selectedNote.trashedAt !== null && (
                       <>
                         <button
                           type="button"
@@ -2854,18 +2830,186 @@ export default function App() {
                           <span>Delete Forever</span>
                         </button>
                       </>
-                    ) : (
+                    )}
+
+                    <div ref={moreMenuRef} className="relative">
                       <button
                         type="button"
-                        onClick={() => requestDeleteNote(selectedNote.id)}
-                        aria-label={`Move "${selectedNote.title || 'Untitled Note'}" to Trash`}
-                        title="Move note to Trash"
-                        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                        onClick={() => setMoreMenuOpen((prev) => !prev)}
+                        aria-haspopup="menu"
+                        aria-expanded={moreMenuOpen}
+                        aria-label="More note actions"
+                        title="More note actions"
+                        data-testid="note-more-menu-btn"
+                        className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                          moreMenuOpen
+                            ? 'border-cyan-300 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                        }`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Trash</span>
+                        <MoreHorizontal
+                          className="w-4 h-4"
+                          aria-hidden="true"
+                        />
                       </button>
-                    )}
+
+                      {moreMenuOpen && (
+                        <div
+                          role="menu"
+                          aria-label="Note actions"
+                          data-testid="note-more-menu"
+                          className="absolute right-0 mt-1.5 w-52 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1 z-30"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              void handleCopyNote(selectedNote);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                          >
+                            <ClipboardCopy
+                              className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400"
+                              aria-hidden="true"
+                            />
+                            <span>Copy Note</span>
+                          </button>
+
+                          {selectedNote.trashedAt === null && (
+                            <>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMoreMenuOpen(false);
+                                  void handleDuplicateNote(selectedNote);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              >
+                                <Copy
+                                  className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400"
+                                  aria-hidden="true"
+                                />
+                                <span>Duplicate</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                aria-expanded={moveSubmenuOpen}
+                                onClick={() =>
+                                  setMoveSubmenuOpen((prev) => !prev)
+                                }
+                                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <FolderInput
+                                    className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">
+                                    Move to Notebook
+                                  </span>
+                                </span>
+                                <span className="text-[10px] text-slate-400">
+                                  {moveSubmenuOpen ? '▾' : '▸'}
+                                </span>
+                              </button>
+
+                              {moveSubmenuOpen && (
+                                <div className="mx-1.5 my-1 rounded-md border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 py-1 max-h-44 overflow-y-auto">
+                                  {notebooks.filter(
+                                    (nb) => nb.id !== selectedNote.notebookId,
+                                  ).length === 0 ? (
+                                    <p className="px-2.5 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                      No other notebooks yet.
+                                    </p>
+                                  ) : (
+                                    notebooks
+                                      .filter(
+                                        (nb) =>
+                                          nb.id !== selectedNote.notebookId,
+                                      )
+                                      .map((nb) => {
+                                        const colorMeta = getNotebookColorMeta(
+                                          nb.color,
+                                        );
+                                        return (
+                                          <button
+                                            key={nb.id}
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              setMoreMenuOpen(false);
+                                              setMoveSubmenuOpen(false);
+                                              void handleMoveNoteNotebook(
+                                                nb.id,
+                                                true,
+                                              );
+                                            }}
+                                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors"
+                                          >
+                                            <span
+                                              className={`shrink-0 ${colorMeta.textClass}`}
+                                            >
+                                              <NotebookIconGlyph
+                                                icon={nb.icon}
+                                                className="w-3.5 h-3.5"
+                                              />
+                                            </span>
+                                            <span className="truncate">
+                                              {nb.name}
+                                            </span>
+                                          </button>
+                                        );
+                                      })
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              void handleOpenHistory();
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                          >
+                            <Clock
+                              className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400"
+                              aria-hidden="true"
+                            />
+                            <span>History</span>
+                          </button>
+
+                          {selectedNote.trashedAt === null && (
+                            <>
+                              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMoreMenuOpen(false);
+                                  requestDeleteNote(selectedNote.id);
+                                }}
+                                aria-label={`Move "${selectedNote.title || 'Untitled Note'}" to Trash`}
+                                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                              >
+                                <Trash2
+                                  className="w-3.5 h-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>Trash</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -3316,11 +3460,15 @@ export default function App() {
           <ExportModal
             request={exportRequest}
             getImage={getImageById}
-            onBackToFormats={() => {
-              setExportRequest(null);
-              setImportExportTab('export');
-              setImportExportOpen(true);
-            }}
+            onBackToFormats={
+              exportRequest.scopeLabel
+                ? undefined
+                : () => {
+                    setExportRequest(null);
+                    setImportExportTab('export');
+                    setImportExportOpen(true);
+                  }
+            }
             onClose={() => setExportRequest(null)}
           />
         </Suspense>

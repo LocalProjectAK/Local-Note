@@ -55,6 +55,7 @@ export interface ExportRequest {
   sections: HtmlExportSection[];
   isNotebook: boolean;
   notebookName?: string;
+  scopeLabel?: string;
 }
 
 interface ExportModalProps {
@@ -741,9 +742,11 @@ export function ExportModal({
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-slate-500 dark:text-slate-400">Scope</span>
                 <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {request.isNotebook
-                    ? `Notebook: ${request.notebookName ?? 'Notebook'} (${request.sections.length} ${request.sections.length === 1 ? 'note' : 'notes'})`
-                    : 'Current Note'}
+                  {request.scopeLabel
+                    ? request.scopeLabel
+                    : request.isNotebook
+                      ? `Notebook: ${request.notebookName ?? 'Notebook'} (${request.sections.length} ${request.sections.length === 1 ? 'note' : 'notes'})`
+                      : 'Current Note'}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 text-xs">

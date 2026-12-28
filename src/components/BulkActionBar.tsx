@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {
   ChevronDown,
+  FileArchive,
   FolderInput,
   Hash,
   Pin,
@@ -23,6 +24,7 @@ interface BulkActionBarProps {
   onMove: (targetNotebookId: string) => void;
   onTag: (rawTag: string, mode: 'add' | 'remove') => void;
   onTogglePin: () => void;
+  onExportZip: () => void;
   onTrash: () => void;
 }
 
@@ -37,6 +39,7 @@ export function BulkActionBar({
   onMove,
   onTag,
   onTogglePin,
+  onExportZip,
   onTrash,
 }: BulkActionBarProps) {
   const [openMenu, setOpenMenu] = useState<'move' | 'tag' | null>(null);
@@ -108,7 +111,7 @@ export function BulkActionBar({
         </button>
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         {/* Move dropdown */}
         <button
           type="button"
@@ -152,6 +155,19 @@ export function BulkActionBar({
             <PinOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           )}
           <span>{shouldPin ? 'Pin' : 'Unpin'}</span>
+        </button>
+
+        {/* Export selected as ZIP */}
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onExportZip}
+          data-testid="bulk-export-zip-btn"
+          className="flex-auto inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap disabled:opacity-45 disabled:pointer-events-none"
+          title="Export selected notes as a .zip archive"
+        >
+          <FileArchive className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Export (.zip)</span>
         </button>
 
         {/* Trash */}

@@ -4,6 +4,8 @@ import {
   ReactNodeViewRenderer,
   useEditor,
 } from '@tiptap/react';
+import {BubbleMenu} from '@tiptap/react/menus';
+import {NodeSelection} from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Image, {type ImageOptions} from '@tiptap/extension-image';
 import Subscript from '@tiptap/extension-subscript';
@@ -97,6 +99,13 @@ const ChemSuperscript = Superscript.extend({
     };
   },
 });
+
+const BUBBLE_MENU_OPTIONS = {
+  placement: 'top' as const,
+  offset: 8,
+  flip: true,
+  shift: {padding: 8},
+};
 
 interface LocalImageOptions extends ImageOptions {
   getImage?: (imageId: string) => Promise<StoredImage | null>;
@@ -262,6 +271,55 @@ export function RichTextEditor({
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const tableMenuRef = useRef<HTMLDivElement>(null);
   const rowsColsMenuRef = useRef<HTMLDivElement>(null);
+
+  const shouldShowBubbleMenu = useCallback(
+    ({
+      editor: ed,
+      state,
+      from,
+      to,
+    }: {
+      editor: {isEditable: boolean; isFocused: boolean; isActive: (name: string) => boolean};
+      state: {
+        selection: {empty: boolean};
+        doc: {
+          textBetween: (from: number, to: number, blockSeparator?: string) => string;
+          nodesBetween: (
+            from: number,
+            to: number,
+            cb: (node: {type: {name: string}; isText: boolean; text?: string}) => boolean | void,
+          ) => void;
+        };
+      };
+      from: number;
+      to: number;
+    }) => {
+      if (readOnlyRef.current) return false;
+      if (!ed.isEditable || !ed.isFocused) return false;
+      const {selection} = state;
+      if (selection.empty || from === to) return false;
+      if (selection instanceof NodeSelection) return false;
+      if (ed.isActive('mathEquation')) return false;
+      if (state.doc.textBetween(from, to, '').trim().length === 0) {
+        return false;
+      }
+      let hasRegularText = false;
+      state.doc.nodesBetween(from, to, (node) => {
+        if (
+          node.type.name === 'image' ||
+          node.type.name === 'mathEquation'
+        ) {
+          return false;
+        }
+        if (node.isText && node.text && node.text.trim().length > 0) {
+          hasRegularText = true;
+        }
+        return true;
+      });
+      return hasRegularText;
+    },
+    [],
+  );
 
   const insertImageFilesRef = useRef<(files: File[], dropPos?: number) => Promise<void>>(
     async () => {},
@@ -1341,6 +1399,99 @@ export function RichTextEditor({
           className={`bn-editor bn-editor-fs-${editorFontSizePx} flex-1 overflow-y-auto px-6 py-5 sm:px-10 sm:py-6`}
         >
           <div className={contentWidthClass}>
+            {!readOnly && (
+              <BubbleMenu
+                editor={editor}
+                pluginKey="selectionFormattingBubbleMenu"
+                updateDelay={80}
+                options={BUBBLE_MENU_OPTIONS}
+                shouldShow={shouldShowBubbleMenu}
+                className="no-print z-40 inline-flex items-center gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm p-1 shadow-lg"
+                role="toolbar"
+                aria-label="Text selection formatting"
+                data-testid="selection-bubble-menu"
+              >
+                {(() => {
+                  const bubbleBtn = (active: boolean) =>
+                    `inline-flex items-center justify-center h-7 w-7 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600/50 ${
+                      active
+                        ? 'bg-slate-900 text-white dark:bg-cyan-600 dark:text-white'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => editor.chain().focus().toggleBold().run()}
+                        className={bubbleBtn(editor.isActive('bold'))}
+                        title="Bold (Ctrl+B)"
+                        aria-label="Selection Bold"
+                        aria-pressed={editor.isActive('bold')}
+                      >
+                        B
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          editor.chain().focus().toggleItalic().run()
+                        }
+                        className={`${bubbleBtn(editor.isActive('italic'))} italic font-serif`}
+                        title="Italic (Ctrl+I)"
+                        aria-label="Selection Italic"
+                        aria-pressed={editor.isActive('italic')}
+                      >
+                        I
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          editor.chain().focus().toggleUnderline().run()
+                        }
+                        className={`${bubbleBtn(editor.isActive('underline'))} underline underline-offset-2`}
+                        title="Underline (Ctrl+U)"
+                        aria-label="Selection Underline"
+                        aria-pressed={editor.isActive('underline')}
+                      >
+                        U
+                      </button>
+                      <div
+                        aria-hidden="true"
+                        className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          editor.chain().focus().toggleSubscript().run()
+                        }
+                        className={bubbleBtn(editor.isActive('subscript'))}
+                        title="Subscript (Ctrl+, / Cmd+,)"
+                        aria-label="Selection Subscript"
+                        aria-pressed={editor.isActive('subscript')}
+                      >
+                        <SubscriptIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          editor.chain().focus().toggleSuperscript().run()
+                        }
+                        className={bubbleBtn(editor.isActive('superscript'))}
+                        title="Superscript (Ctrl+. / Cmd+.)"
+                        aria-label="Selection Superscript"
+                        aria-pressed={editor.isActive('superscript')}
+                      >
+                        <SuperscriptIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </>
+                  );
+                })()}
+              </BubbleMenu>
+            )}
             <EditorContent editor={editor} />
           </div>
         </div>
