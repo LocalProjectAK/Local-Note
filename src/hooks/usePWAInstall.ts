@@ -2,19 +2,21 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {registerSW} from 'virtual:pwa-register';
 import {
   PINNED_CACHE_NAME,
-  UPDATE_FETCH_HEADER,
-  areSnapshotsIdentical,
   buildAppReloadUrl,
+  compareAppAssetsManifests,
   extractAppShellAssetUrls,
+  getCanonicalAppAssetsUrl,
   getCanonicalIndexUrl,
   isInstalledAppWindow,
-  normalizeSameOriginUrls,
+  resolveManifestAssetUrls,
   type UpdateCheckStatus,
   type UpdateDownloadProgress,
 } from '../utils/pwaUpdateUtils';
 import {
   cleanupStagedCache,
   commitStagedUpdate,
+  fetchServerAppAssetsManifest,
+  readPinnedAppAssetsManifest,
   stagePinnedUpdate,
 } from '../utils/pwaStaging';
 
@@ -64,18 +66,41 @@ async function ensurePinnedCacheFromClient(): Promise<void> {
 
   const scope = getAppScopeUrl();
   const indexUrl = getCanonicalIndexUrl(scope);
+  const manifestUrl = getCanonicalAppAssetsUrl(scope);
   const res = await fetch(indexUrl, {cache: 'no-store', credentials: 'same-origin'}).catch(
     () => fetch(scope, {cache: 'no-store', credentials: 'same-origin'}),
   );
   if (!res.ok) return;
 
-  const html = await res.clone().text();
-  const assetUrls = extractAppShellAssetUrls(html, scope);
   const cache = await caches.open(PINNED_CACHE_NAME);
   await cache.put(indexUrl, res.clone());
   await cache.put(scope, res.clone());
 
+  let manifestUrls: string[] = [];
+  try {
+    const manifestPayload = await fetchServerAppAssetsManifest(scope);
+    if (manifestPayload) {
+      manifestUrls = resolveManifestAssetUrls(manifestPayload.manifest, scope);
+      await cache.put(
+        manifestUrl,
+        new Response(manifestPayload.rawText, {
+          status: manifestPayload.status,
+          statusText: manifestPayload.statusText,
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        }),
+      );
+    }
+  } catch {
+    // Ignore if manifest is unavailable during fallback snapshot
+  }
+
+  const html = await res.clone().text();
+  const assetUrls = Array.from(
+    new Set([...manifestUrls, ...extractAppShellAssetUrls(html, scope)]),
+  );
+
   for (const url of assetUrls) {
+    if (url === indexUrl || url === scope || url === manifestUrl) continue;
     try {
       const assetRes = await fetch(url, {credentials: 'same-origin'});
       if (assetRes.ok) {
@@ -104,17 +129,28 @@ export function usePWAInstall() {
   const [hasWaitingUpdate, setHasWaitingUpdate] = useState(false);
 
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
-  const pendingServerUrlsRef = useRef<string[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const approvedReloadRef = useRef(false);
   const hasTriggeredReloadRef = useRef(false);
 
   const performAppReload = useCallback(() => {
+    if (hasTriggeredReloadRef.current) return;
+    hasTriggeredReloadRef.current = true;
     const ensureApp = isInstalledAppWindow();
     const targetUrl = buildAppReloadUrl(window.location.href, ensureApp);
-    if (targetUrl !== window.location.href) {
-      window.location.replace(targetUrl);
-    } else {
+    try {
+      const parsed = new URL(targetUrl);
+      const cleanUrl = ensureApp
+        ? `${parsed.origin}${parsed.pathname}?app=1`
+        : targetUrl;
+      if (
+        cleanUrl === window.location.href &&
+        !window.location.hash
+      ) {
+        window.location.replace(cleanUrl);
+        return;
+      }
+      window.location.replace(cleanUrl);
+    } catch {
       window.location.reload();
     }
   }, []);
@@ -205,18 +241,6 @@ export function usePWAInstall() {
     });
 
     if ('serviceWorker' in navigator) {
-      const handleControllerChange = () => {
-        if (approvedReloadRef.current && !hasTriggeredReloadRef.current) {
-          hasTriggeredReloadRef.current = true;
-          approvedReloadRef.current = false;
-          performAppReload();
-        }
-      };
-      navigator.serviceWorker.addEventListener(
-        'controllerchange',
-        handleControllerChange,
-      );
-
       navigator.serviceWorker.ready
         .then((registration) => {
           if (!cleanupUpdateWatcher) {
@@ -245,10 +269,6 @@ export function usePWAInstall() {
 
       return () => {
         cleanupUpdateWatcher?.();
-        navigator.serviceWorker.removeEventListener(
-          'controllerchange',
-          handleControllerChange,
-        );
         window.removeEventListener(
           'beforeinstallprompt',
           handleBeforeInstallPrompt,
@@ -269,7 +289,7 @@ export function usePWAInstall() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [performAppReload]);
+  }, []);
 
   const triggerInstall = async (): Promise<'accepted' | 'dismissed' | 'fallback'> => {
     if (!deferredPrompt) {
@@ -296,7 +316,6 @@ export function usePWAInstall() {
     setUpdateStatus('checking');
     setUpdateMessage(null);
     setDownloadProgress(null);
-    pendingServerUrlsRef.current = [];
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setUpdateStatus('offline');
@@ -307,7 +326,7 @@ export function usePWAInstall() {
     }
 
     try {
-      // Refresh SW registration check gently (does NOT activate waiting SW)
+      // Gently check for a newer SW registration in the background (never activates it)
       const registration =
         registrationRef.current ??
         ('serviceWorker' in navigator
@@ -315,102 +334,13 @@ export function usePWAInstall() {
           : undefined);
       if (registration) {
         registrationRef.current = registration;
-        await registration.update().catch(() => {});
+        void registration.update().catch(() => {});
       }
 
-      const activeWorker =
-        registration?.active ??
-        ('serviceWorker' in navigator
-          ? navigator.serviceWorker.controller
-          : null);
-
-      let result: {
-        status: 'offline' | 'up-to-date' | 'update-available';
-        serverUrls?: string[];
-      } | null = null;
-
-      if (activeWorker) {
-        result = await postMessageWithReply(activeWorker, {
-          type: 'CHECK_PINNED_UPDATE',
-        });
-      }
-
-      // Client fallback if SW message didn't reply
-      if (!result) {
-        const scope = getAppScopeUrl();
-        const indexUrl = getCanonicalIndexUrl(scope);
-        let serverRes: Response;
-        try {
-          serverRes = await fetch(indexUrl, {
-            cache: 'no-store',
-            credentials: 'same-origin',
-            headers: {[UPDATE_FETCH_HEADER]: '1'},
-          });
-          if (!serverRes.ok) {
-            serverRes = await fetch(scope, {
-              cache: 'no-store',
-              credentials: 'same-origin',
-              headers: {[UPDATE_FETCH_HEADER]: '1'},
-            });
-          }
-          if (!serverRes.ok) {
-            result = {status: 'offline'};
-          } else {
-            const serverHtml = await serverRes.text();
-            const serverAssets = extractAppShellAssetUrls(serverHtml, scope);
-            const hasPinned =
-              typeof caches !== 'undefined' &&
-              (await caches.has(PINNED_CACHE_NAME));
-            if (!hasPinned) {
-              result = {
-                status: 'update-available',
-                serverUrls: normalizeSameOriginUrls(
-                  [indexUrl, scope, ...serverAssets],
-                  scope,
-                ),
-              };
-            } else {
-              const pinnedCache = await caches.open(PINNED_CACHE_NAME);
-              const pinnedRes =
-                (await pinnedCache.match(indexUrl, {ignoreSearch: true})) ??
-                (await pinnedCache.match(scope, {ignoreSearch: true}));
-              if (!pinnedRes) {
-                result = {
-                  status: 'update-available',
-                  serverUrls: normalizeSameOriginUrls(
-                    [indexUrl, scope, ...serverAssets],
-                    scope,
-                  ),
-                };
-              } else {
-                const pinnedHtml = await pinnedRes.text();
-                const pinnedAssets = extractAppShellAssetUrls(
-                  pinnedHtml,
-                  scope,
-                );
-                result = areSnapshotsIdentical(
-                  pinnedHtml,
-                  serverHtml,
-                  pinnedAssets,
-                  serverAssets,
-                )
-                  ? {status: 'up-to-date'}
-                  : {
-                      status: 'update-available',
-                      serverUrls: normalizeSameOriginUrls(
-                        [indexUrl, scope, ...serverAssets],
-                        scope,
-                      ),
-                    };
-              }
-            }
-          }
-        } catch {
-          result = {status: 'offline'};
-        }
-      }
-
-      if (result.status === 'offline') {
+      const scope = getAppScopeUrl();
+      // Strictly fetch ./app-assets.json from 'self' with cache: 'no-store'
+      const serverPayload = await fetchServerAppAssetsManifest(scope);
+      if (!serverPayload) {
         setUpdateStatus('offline');
         setUpdateMessage(
           'You are offline — running on your saved local version.',
@@ -418,19 +348,21 @@ export function usePWAInstall() {
         return;
       }
 
-      // If a newer SW is already waiting to activate, treat as update available too
-      const hasWaitingWorker = Boolean(registration?.waiting);
-      if (hasWaitingWorker) {
-        setHasWaitingUpdate(true);
-      }
-      if (result.status === 'up-to-date' && !hasWaitingWorker) {
+      // Compare buildId against app-assets.json inside pinned-app-cache
+      // (missing manifest in an older pinned build seamlessly triggers update-available)
+      const pinnedManifest = await readPinnedAppAssetsManifest(scope);
+      const comparison = compareAppAssetsManifests(
+        pinnedManifest,
+        serverPayload.manifest,
+      );
+
+      if (comparison === 'up-to-date') {
         setHasWaitingUpdate(false);
         setUpdateStatus('up-to-date');
         setUpdateMessage('You are already on the latest version.');
         return;
       }
 
-      pendingServerUrlsRef.current = result.serverUrls ?? [];
       setUpdateStatus('update-available');
       setUpdateMessage(null);
     } catch {
@@ -449,7 +381,6 @@ export function usePWAInstall() {
     ) {
       return;
     }
-    pendingServerUrlsRef.current = [];
     setDownloadProgress(null);
     setUpdateStatus('idle');
     setUpdateMessage(null);
@@ -498,7 +429,7 @@ export function usePWAInstall() {
     setDownloadProgress({
       completedFiles: 0,
       totalFiles: 1,
-      currentFile: 'index.html',
+      currentFile: 'app-assets.json',
       receivedBytes: 0,
       totalBytes: null,
       percent: 0,
@@ -506,35 +437,8 @@ export function usePWAInstall() {
     });
 
     try {
-      const registration =
-        registrationRef.current ??
-        ('serviceWorker' in navigator
-          ? await navigator.serviceWorker.getRegistration().catch(() => undefined)
-          : undefined);
-      const waitingWorker = registration?.waiting ?? null;
-
-      let extraUrls = [...pendingServerUrlsRef.current];
-      if (waitingWorker) {
-        const waitingManifest = await postMessageWithReply<{urls?: string[]}>(
-          waitingWorker,
-          {type: 'GET_PRECACHE_URLS'},
-          5000,
-        );
-        if (waitingManifest?.urls?.length) {
-          extraUrls = Array.from(
-            new Set([...extraUrls, ...waitingManifest.urls]),
-          );
-        }
-      }
-
-      if (controller.signal.aborted) {
-        await cleanupStagedCache();
-        return;
-      }
-
       await stagePinnedUpdate({
         scopeUrl: getAppScopeUrl(),
-        extraUrls,
         signal: controller.signal,
         onProgress: (progress) => {
           if (!controller.signal.aborted) {
@@ -574,9 +478,12 @@ export function usePWAInstall() {
   }, [updateStatus]);
 
   /**
-   * Step 3: Flushes pending note autosaves, swaps pinned-app-cache-staging
-   * atomically into pinned-app-cache, deletes staging cache, activates any
-   * waiting Service Worker, and reloads once preserving ?app=1.
+   * Step 3: Strictly awaited single-pass swap before reloading:
+   * 1) Flush pending note autosave
+   * 2) Verify every staged entry (incl. index.html + app-assets.json)
+   * 3) Clear old pinned-app-cache, copy every entry with canonical keys, delete staging
+   * 4) If a waiting Service Worker exists, skipWaiting & await activation (with timeout)
+   * 5) Reload cleanly ONCE preserving ?app=1 (no controllerchange race)
    */
   const confirmReloadNow = useCallback(
     async (onBeforeReload?: () => Promise<void> | void) => {
@@ -585,12 +492,15 @@ export function usePWAInstall() {
       setUpdateMessage(null);
 
       try {
+        // 1. Flush pending note autosave
         if (onBeforeReload) {
           await onBeforeReload();
         }
 
-        await commitStagedUpdate();
+        // 2 & 3 & 4. Verify staging, clear+copy pinned-app-cache, delete staging
+        await commitStagedUpdate(getAppScopeUrl());
 
+        // 5. Activate waiting SW cleanly without controllerchange double-reload race
         const registration =
           registrationRef.current ??
           ('serviceWorker' in navigator
@@ -600,31 +510,52 @@ export function usePWAInstall() {
             : undefined);
         const waitingWorker = registration?.waiting ?? null;
 
-        hasTriggeredReloadRef.current = false;
-        approvedReloadRef.current = true;
-        setHasWaitingUpdate(false);
-
         if (waitingWorker) {
+          const activatedPromise = new Promise<void>((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              waitingWorker.removeEventListener('statechange', onStateChange);
+              resolve();
+            };
+            const onStateChange = () => {
+              if (
+                waitingWorker.state === 'activated' ||
+                waitingWorker.state === 'redundant'
+              ) {
+                finish();
+              }
+            };
+            const timer = setTimeout(finish, 2500);
+            waitingWorker.addEventListener('statechange', onStateChange);
+            if (
+              waitingWorker.state === 'activated' ||
+              waitingWorker.state === 'redundant'
+            ) {
+              finish();
+            }
+          });
+
           await postMessageWithReply(
             waitingWorker,
             {type: 'SKIP_WAITING'},
-            4000,
+            2500,
           );
-          setTimeout(() => {
-            if (approvedReloadRef.current && !hasTriggeredReloadRef.current) {
-              hasTriggeredReloadRef.current = true;
-              approvedReloadRef.current = false;
-              performAppReload();
-            }
-          }, 600);
-          return;
+          if (
+            waitingWorker.state !== 'activated' &&
+            waitingWorker.state !== 'redundant'
+          ) {
+            await activatedPromise;
+          }
         }
 
-        hasTriggeredReloadRef.current = true;
-        approvedReloadRef.current = false;
+        setHasWaitingUpdate(false);
+
+        // 6. Single clean reload preserving ?app=1
         performAppReload();
       } catch (err) {
-        approvedReloadRef.current = false;
         hasTriggeredReloadRef.current = false;
         setUpdateStatus('download-error');
         setUpdateMessage(

@@ -11,6 +11,11 @@ import {
   getAssetDisplayName,
   computeDownloadPercent,
   buildAppReloadUrl,
+  APP_ASSETS_MANIFEST_FILE,
+  getCanonicalAppAssetsUrl,
+  parseAppAssetsManifest,
+  compareAppAssetsManifests,
+  resolveManifestAssetUrls,
 } from './pwaUpdateUtils';
 
 test('isAppUrl detects app=1 query param with root and subpath URLs', () => {
@@ -176,4 +181,64 @@ test('buildAppReloadUrl preserves ?app=1 query parameter cleanly', () => {
     buildAppReloadUrl('https://user.github.io/local-note/', false),
     'https://user.github.io/local-note/',
   );
+});
+
+test('app-assets.json parser, comparator, and canonical URL resolver handle single-pass upgrades', () => {
+  assert.equal(APP_ASSETS_MANIFEST_FILE, 'app-assets.json');
+  assert.equal(
+    getCanonicalAppAssetsUrl('https://user.github.io/local-note'),
+    'https://user.github.io/local-note/app-assets.json',
+  );
+
+  // Rejects invalid payloads
+  assert.equal(parseAppAssetsManifest(null), null);
+  assert.equal(parseAppAssetsManifest({buildId: '', assets: []}), null);
+  assert.equal(parseAppAssetsManifest({buildId: 'abc', assets: 'nope'}), null);
+
+  // Filters external URLs, sw.js, and app-assets.json itself while deduplicating
+  const parsed = parseAppAssetsManifest({
+    buildId: 'build-v2',
+    assets: [
+      './assets/index-v2.js',
+      './assets/index-v2.js',
+      './assets/KaTeX_Main-Regular.woff2',
+      './sw.js',
+      './app-assets.json',
+      'https://cdn.example.com/evil.js',
+      './manifest.webmanifest',
+    ],
+  });
+  assert.ok(parsed);
+  assert.deepEqual(parsed, {
+    buildId: 'build-v2',
+    assets: [
+      './assets/KaTeX_Main-Regular.woff2',
+      './assets/index-v2.js',
+      './manifest.webmanifest',
+    ],
+  });
+
+  // Legacy pinned build lacking app-assets.json seamlessly triggers update-available
+  assert.equal(compareAppAssetsManifests(null, parsed), 'update-available');
+  assert.equal(
+    compareAppAssetsManifests({buildId: 'build-v1', assets: []}, parsed),
+    'update-available',
+  );
+  assert.equal(
+    compareAppAssetsManifests({buildId: 'build-v2', assets: []}, parsed),
+    'up-to-date',
+  );
+
+  // Resolves all manifest entries plus canonical index.html and app-assets.json
+  const resolved = resolveManifestAssetUrls(
+    parsed,
+    'https://user.github.io/local-note/',
+  );
+  assert.deepEqual(resolved, [
+    'https://user.github.io/local-note/app-assets.json',
+    'https://user.github.io/local-note/assets/KaTeX_Main-Regular.woff2',
+    'https://user.github.io/local-note/assets/index-v2.js',
+    'https://user.github.io/local-note/index.html',
+    'https://user.github.io/local-note/manifest.webmanifest',
+  ]);
 });

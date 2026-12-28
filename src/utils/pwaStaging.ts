@@ -2,10 +2,12 @@ import {
   PINNED_CACHE_NAME,
   PINNED_STAGING_CACHE_NAME,
   UPDATE_FETCH_HEADER,
-  extractAppShellAssetUrls,
   getAssetDisplayName,
+  getCanonicalAppAssetsUrl,
   getCanonicalIndexUrl,
-  normalizeSameOriginUrls,
+  parseAppAssetsManifest,
+  resolveManifestAssetUrls,
+  type AppAssetsManifest,
   type UpdateDownloadProgress,
 } from './pwaUpdateUtils';
 
@@ -79,7 +81,6 @@ async function readResponseStream(
       const {done, value} = await reader.read();
       if (done) break;
       if (value && value.byteLength > 0) {
-        // Ensure chunk backs a standard ArrayBuffer for Blob compatibility
         const copy = new Uint8Array(value.byteLength);
         copy.set(value);
         chunks.push(copy);
@@ -113,30 +114,94 @@ export async function cleanupStagedCache(): Promise<void> {
   }
 }
 
+/**
+ * Fetches ./app-assets.json strictly from 'self' with cache: 'no-store'
+ * and UPDATE_FETCH_HEADER so the Service Worker never serves a pinned copy.
+ */
+export async function fetchServerAppAssetsManifest(
+  scopeUrl: string,
+  signal?: AbortSignal,
+): Promise<{manifest: AppAssetsManifest; rawText: string; status: number; statusText: string; headers: Headers} | null> {
+  const manifestUrl = getCanonicalAppAssetsUrl(scopeUrl);
+  const res = await fetch(manifestUrl, {
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: {[UPDATE_FETCH_HEADER]: '1'},
+    signal,
+  });
+  if (!res.ok) {
+    return null;
+  }
+  const rawText = await res.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return null;
+  }
+  const manifest = parseAppAssetsManifest(parsed);
+  if (!manifest) {
+    return null;
+  }
+  return {
+    manifest,
+    rawText,
+    status: res.status,
+    statusText: res.statusText,
+    headers: new Headers(res.headers),
+  };
+}
+
+/**
+ * Reads the currently pinned app-assets.json from pinned-app-cache.
+ * Returns null if pinned-app-cache is missing or predates app-assets.json.
+ */
+export async function readPinnedAppAssetsManifest(
+  scopeUrl: string,
+): Promise<AppAssetsManifest | null> {
+  if (typeof caches === 'undefined') return null;
+  if (!(await caches.has(PINNED_CACHE_NAME))) return null;
+  const pinnedCache = await caches.open(PINNED_CACHE_NAME);
+  const manifestUrl = getCanonicalAppAssetsUrl(scopeUrl);
+  const res = await pinnedCache.match(manifestUrl, {ignoreSearch: true});
+  if (!res) return null;
+  try {
+    const parsed = await res.json();
+    return parseAppAssetsManifest(parsed);
+  } catch {
+    return null;
+  }
+}
+
 export interface StageUpdateOptions {
   scopeUrl: string;
-  extraUrls?: readonly string[];
   signal: AbortSignal;
   onProgress: (progress: UpdateDownloadProgress) => void;
 }
 
 /**
- * Downloads all required app-shell assets from 'self' (cache: 'no-store') into
+ * Downloads EVERY asset listed in ./app-assets.json (plus index.html and
+ * app-assets.json itself) from 'self' with cache: 'no-store' into
  * pinned-app-cache-staging with real streamed progress.
  * NEVER touches pinned-app-cache. Deletes staging cache on cancel or any error.
  */
 export async function stagePinnedUpdate({
   scopeUrl,
-  extraUrls = [],
   signal,
   onProgress,
-}: StageUpdateOptions): Promise<{fileCount: number; receivedBytes: number}> {
+}: StageUpdateOptions): Promise<{
+  buildId: string;
+  fileCount: number;
+  receivedBytes: number;
+}> {
   if (typeof caches === 'undefined') {
     throw new Error('Cache Storage is unavailable in this browser.');
   }
 
   const normalizedScope = scopeUrl.endsWith('/') ? scopeUrl : `${scopeUrl}/`;
   const indexUrl = getCanonicalIndexUrl(normalizedScope);
+  const manifestUrl = getCanonicalAppAssetsUrl(normalizedScope);
+  const updateHeaders = {[UPDATE_FETCH_HEADER]: '1'};
 
   let receivedBytes = 0;
   let currentFileReceived = 0;
@@ -151,9 +216,6 @@ export async function stagePinnedUpdate({
     if (!force && now - lastEmitTs < 50) return;
     lastEmitTs = now;
 
-    // Monotonic real progress:
-    // - If current file has uncompressed Content-Length, smoothly interpolate within its 1/totalFiles slice.
-    // - Otherwise, report strictly completedFiles / totalFiles (zero fake smoothing).
     const fileFraction =
       currentFileLength !== null && currentFileLength > 0
         ? Math.min(1, currentFileReceived / currentFileLength)
@@ -181,76 +243,43 @@ export async function stagePinnedUpdate({
     throwIfAborted(signal);
     const stagingCache = await caches.open(PINNED_STAGING_CACHE_NAME);
 
-    emitProgress('index.html', true);
+    emitProgress('app-assets.json', true);
 
-    const updateHeaders = {[UPDATE_FETCH_HEADER]: '1'};
-
-    let indexRes = await fetch(indexUrl, {
-      cache: 'no-store',
-      credentials: 'same-origin',
-      headers: updateHeaders,
+    const serverManifestPayload = await fetchServerAppAssetsManifest(
+      normalizedScope,
       signal,
-    });
-    if (!indexRes.ok) {
-      indexRes = await fetch(normalizedScope, {
-        cache: 'no-store',
-        credentials: 'same-origin',
-        headers: updateHeaders,
-        signal,
-      });
-    }
-    if (!indexRes.ok) {
+    );
+    if (!serverManifestPayload) {
       throw new Error(
-        `Could not download index.html (status ${indexRes.status}). Your current version was kept.`,
+        'Could not download app-assets.json. Update cancelled and current version kept.',
       );
     }
 
-    currentFileReceived = 0;
-    currentFileLength = getReliableContentLength(indexRes);
-    if (currentFileLength !== null) {
-      anyFileWithLength = true;
-    }
+    const {manifest, rawText} = serverManifestPayload;
+    const allTargetUrls = resolveManifestAssetUrls(manifest, normalizedScope);
+    const downloadUrls = allTargetUrls.filter((u) => u !== manifestUrl);
+    totalFiles = 1 + downloadUrls.length;
 
-    const indexStream = await readResponseStream(indexRes, signal, (chunk) => {
-      receivedBytes += chunk;
-      currentFileReceived += chunk;
-      emitProgress('index.html');
+    const manifestBlob = new Blob([rawText], {
+      type: 'application/json; charset=utf-8',
     });
-
-    const htmlText = await indexStream.blob.text();
-    const extractedUrls = extractAppShellAssetUrls(htmlText, normalizedScope);
-    const allTargetUrls = normalizeSameOriginUrls(
-      [indexUrl, normalizedScope, ...extractedUrls, ...extraUrls],
-      normalizedScope,
-    );
-    const assetUrls = allTargetUrls.filter(
-      (u) => u !== indexUrl && u !== normalizedScope,
-    );
-
-    totalFiles = 1 + assetUrls.length;
+    receivedBytes += manifestBlob.size;
     await stagingCache.put(
-      indexUrl,
-      new Response(indexStream.blob, {
-        status: indexRes.status,
-        statusText: indexRes.statusText,
-        headers: indexStream.headers,
+      manifestUrl,
+      new Response(manifestBlob, {
+        status: serverManifestPayload.status,
+        statusText: serverManifestPayload.statusText,
+        headers: buildDecodedResponseHeaders(
+          serverManifestPayload.headers,
+          manifestBlob.size,
+        ),
       }),
     );
-    await stagingCache.put(
-      normalizedScope,
-      new Response(indexStream.blob, {
-        status: indexRes.status,
-        statusText: indexRes.statusText,
-        headers: indexStream.headers,
-      }),
-    );
-    currentFileReceived = 0;
-    currentFileLength = null;
     completedFiles = 1;
-    emitProgress('index.html', true);
+    emitProgress('app-assets.json', true);
 
-    // Download every app-shell file sequentially (gentle on 8GB RAM laptops)
-    for (const url of assetUrls) {
+    // Download every single app-shell asset sequentially (gentle on 8GB RAM laptops)
+    for (const url of downloadUrls) {
       throwIfAborted(signal);
       const displayName = getAssetDisplayName(url, normalizedScope);
       currentFileReceived = 0;
@@ -281,14 +310,18 @@ export async function stagePinnedUpdate({
         emitProgress(displayName);
       });
 
-      await stagingCache.put(
-        url,
+      const responseToStore = () =>
         new Response(fileStream.blob, {
           status: res.status,
           statusText: res.statusText,
           headers: fileStream.headers,
-        }),
-      );
+        });
+
+      await stagingCache.put(url, responseToStore());
+      // Ensure canonical scope entry mirrors index.html for Installed App navigation
+      if (url === indexUrl) {
+        await stagingCache.put(normalizedScope, responseToStore());
+      }
 
       currentFileReceived = 0;
       currentFileLength = null;
@@ -296,16 +329,33 @@ export async function stagePinnedUpdate({
       emitProgress(displayName, true);
     }
 
-    // Verify staged cache contains index.html and expected entries
-    const verifyKeys = await stagingCache.keys();
+    // Verify EVERY required entry exists in pinned-app-cache-staging
     const verifyIndex = await stagingCache.match(indexUrl, {ignoreSearch: true});
-    if (!verifyIndex || verifyKeys.length === 0) {
+    const verifyManifest = await stagingCache.match(manifestUrl, {
+      ignoreSearch: true,
+    });
+    if (!verifyIndex || !verifyManifest) {
       throw new Error(
-        'Staged update could not be verified. Your current version was kept.',
+        'Staged update is missing core files (index.html or app-assets.json). Your current version was kept.',
       );
     }
 
-    return {fileCount: completedFiles, receivedBytes};
+    for (const requiredUrl of allTargetUrls) {
+      const matched = await stagingCache.match(requiredUrl, {
+        ignoreSearch: true,
+      });
+      if (!matched) {
+        throw new Error(
+          `Staged update is missing ${getAssetDisplayName(requiredUrl, normalizedScope)}. Your current version was kept.`,
+        );
+      }
+    }
+
+    return {
+      buildId: manifest.buildId,
+      fileCount: completedFiles,
+      receivedBytes,
+    };
   } catch (err) {
     await cleanupStagedCache();
     if (isAbortError(err)) {
@@ -318,13 +368,19 @@ export async function stagePinnedUpdate({
 }
 
 /**
- * Atomically copies every verified entry from pinned-app-cache-staging into
- * pinned-app-cache, removes obsolete entries, then deletes staging cache.
+ * Verifies every required entry exists in pinned-app-cache-staging (including
+ * index.html and app-assets.json), clears old entries from pinned-app-cache,
+ * copies EVERY entry with canonical keys, verifies the committed snapshot, and
+ * deletes pinned-app-cache-staging.
  */
-export async function commitStagedUpdate(): Promise<void> {
+export async function commitStagedUpdate(scopeUrl: string): Promise<void> {
   if (typeof caches === 'undefined') {
     throw new Error('Cache Storage is unavailable in this browser.');
   }
+
+  const normalizedScope = scopeUrl.endsWith('/') ? scopeUrl : `${scopeUrl}/`;
+  const indexUrl = getCanonicalIndexUrl(normalizedScope);
+  const manifestUrl = getCanonicalAppAssetsUrl(normalizedScope);
 
   const hasStaging = await caches.has(PINNED_STAGING_CACHE_NAME);
   if (!hasStaging) {
@@ -338,29 +394,87 @@ export async function commitStagedUpdate(): Promise<void> {
     throw new Error('Staged update cache is empty. Please retry the update.');
   }
 
-  // Read and verify all staged responses before mutating pinned-app-cache
-  const entries: Array<{request: Request; response: Response}> = [];
-  const newUrlSet = new Set<string>();
+  // Strictly verify index.html and app-assets.json before mutating pinned-app-cache
+  const stagedIndexRes = await stagingCache.match(indexUrl, {
+    ignoreSearch: true,
+  });
+  const stagedManifestRes = await stagingCache.match(manifestUrl, {
+    ignoreSearch: true,
+  });
+  if (!stagedIndexRes || !stagedManifestRes) {
+    throw new Error(
+      'Staged update is incomplete (missing index.html or app-assets.json). Current version kept.',
+    );
+  }
+
+  let stagedManifest: AppAssetsManifest | null = null;
+  try {
+    stagedManifest = parseAppAssetsManifest(
+      await stagedManifestRes.clone().json(),
+    );
+  } catch {
+    stagedManifest = null;
+  }
+  if (!stagedManifest) {
+    throw new Error(
+      'Staged app-assets.json could not be verified. Current version kept.',
+    );
+  }
+
+  // Verify every URL listed in staged app-assets.json exists in staging
+  const requiredUrls = resolveManifestAssetUrls(
+    stagedManifest,
+    normalizedScope,
+  );
+  for (const requiredUrl of requiredUrls) {
+    const ok = await stagingCache.match(requiredUrl, {ignoreSearch: true});
+    if (!ok) {
+      throw new Error(
+        `Staged update is missing ${getAssetDisplayName(requiredUrl, normalizedScope)}. Current version kept.`,
+      );
+    }
+  }
+
+  // Read every staged entry into memory before clearing pinned-app-cache
+  const entries: Array<{url: string; response: Response}> = [];
   for (const req of stagedRequests) {
     const res = await stagingCache.match(req);
     if (!res) {
       throw new Error('A staged update file could not be read. Please retry.');
     }
-    entries.push({request: req, response: res});
-    newUrlSet.add(req.url);
+    const parsedUrl = new URL(req.url, normalizedScope);
+    parsedUrl.search = '';
+    parsedUrl.hash = '';
+    entries.push({url: parsedUrl.href, response: res});
   }
 
   const pinnedCache = await caches.open(PINNED_CACHE_NAME);
   const oldKeys = await pinnedCache.keys();
 
-  for (const entry of entries) {
-    await pinnedCache.put(entry.request, entry.response.clone());
+  // Clear ALL old entries from pinned-app-cache first so no stale keys survive
+  for (const oldReq of oldKeys) {
+    await pinnedCache.delete(oldReq);
   }
 
-  for (const oldReq of oldKeys) {
-    if (!newUrlSet.has(oldReq.url)) {
-      await pinnedCache.delete(oldReq);
-    }
+  // Copy every verified entry using canonical search-free URLs
+  for (const entry of entries) {
+    await pinnedCache.put(entry.url, entry.response.clone());
+  }
+
+  // Guarantee canonical index.html, scope root, and app-assets.json keys exist
+  await pinnedCache.put(indexUrl, stagedIndexRes.clone());
+  await pinnedCache.put(normalizedScope, stagedIndexRes.clone());
+  await pinnedCache.put(manifestUrl, stagedManifestRes.clone());
+
+  // Final verification on pinned-app-cache before deleting staging
+  const committedIndex = await pinnedCache.match(indexUrl, {ignoreSearch: true});
+  const committedManifest = await pinnedCache.match(manifestUrl, {
+    ignoreSearch: true,
+  });
+  if (!committedIndex || !committedManifest) {
+    throw new Error(
+      'Could not verify updated files in local app cache. Please retry.',
+    );
   }
 
   await caches.delete(PINNED_STAGING_CACHE_NAME);

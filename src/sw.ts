@@ -1,12 +1,18 @@
 import {
   PINNED_CACHE_NAME,
+  PINNED_STAGING_CACHE_NAME,
   UPDATE_FETCH_HEADER,
   WEBSITE_CACHE_NAME,
   areSnapshotsIdentical,
+  compareAppAssetsManifests,
   extractAppShellAssetUrls,
+  getCanonicalAppAssetsUrl,
   getCanonicalIndexUrl,
   isAppUrl,
   normalizeSameOriginUrls,
+  parseAppAssetsManifest,
+  resolveManifestAssetUrls,
+  type AppAssetsManifest,
 } from './utils/pwaUpdateUtils';
 
 type PrecacheEntry = string | {url: string; revision?: string | null};
@@ -112,18 +118,43 @@ async function snapshotPinnedCacheIfMissing(): Promise<boolean> {
 
   const scope = getScopeUrl();
   const indexUrl = getCanonicalIndexUrl(scope);
+  const manifestUrl = getCanonicalAppAssetsUrl(scope);
   const cache = await caches.open(PINNED_CACHE_NAME);
 
-  const indexRes = await fetchFresh(scope).catch(() => fetchFresh(indexUrl));
+  const indexRes = await fetchFresh(indexUrl).catch(() => fetchFresh(scope));
   if (!indexRes.ok) {
     throw new Error('Could not snapshot index.html into pinned-app-cache');
+  }
+
+  let manifestUrls: string[] = [];
+  try {
+    const manifestRes = await fetchFresh(manifestUrl);
+    if (manifestRes.ok) {
+      const rawText = await manifestRes.text();
+      const parsed = parseAppAssetsManifest(JSON.parse(rawText));
+      if (parsed) {
+        manifestUrls = resolveManifestAssetUrls(parsed, scope);
+        await cache.put(
+          manifestUrl,
+          new Response(rawText, {
+            status: manifestRes.status,
+            statusText: manifestRes.statusText,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+          }),
+        );
+      }
+    }
+  } catch {
+    // Older/dev builds may not have app-assets.json
   }
 
   const htmlText = await indexRes.clone().text();
   const extractedUrls = extractAppShellAssetUrls(htmlText, scope);
   const precacheUrls = getPrecacheUrls();
   const allUrls = normalizeSameOriginUrls(
-    [indexUrl, scope, ...precacheUrls, ...extractedUrls],
+    [indexUrl, scope, ...manifestUrls, ...precacheUrls, ...extractedUrls],
     scope,
   );
 
@@ -133,7 +164,7 @@ async function snapshotPinnedCacheIfMissing(): Promise<boolean> {
 
   // Snapshot all app shell assets sequentially to be gentle on 8GB-RAM laptops
   for (const url of allUrls) {
-    if (url === indexUrl || url === scope) continue;
+    if (url === indexUrl || url === scope || url === manifestUrl) continue;
     try {
       const res = await fetch(url, {cache: 'default', credentials: 'same-origin'});
       if (res.ok) {
@@ -177,7 +208,50 @@ async function checkForPinnedUpdate(): Promise<{
 }> {
   const scope = getScopeUrl();
   const indexUrl = getCanonicalIndexUrl(scope);
+  const manifestUrl = getCanonicalAppAssetsUrl(scope);
 
+  // Primary source of truth: ./app-assets.json
+  try {
+    const serverManifestRes = await fetchFresh(manifestUrl);
+    if (serverManifestRes.ok) {
+      const serverManifest = parseAppAssetsManifest(
+        await serverManifestRes.json(),
+      );
+      if (serverManifest) {
+        let pinnedManifest: AppAssetsManifest | null = null;
+        if (await caches.has(PINNED_CACHE_NAME)) {
+          const pinnedCache = await caches.open(PINNED_CACHE_NAME);
+          const pinnedManifestRes = await pinnedCache.match(manifestUrl, {
+            ignoreSearch: true,
+          });
+          if (pinnedManifestRes) {
+            try {
+              pinnedManifest = parseAppAssetsManifest(
+                await pinnedManifestRes.json(),
+              );
+            } catch {
+              pinnedManifest = null;
+            }
+          }
+        }
+        const comparison = compareAppAssetsManifests(
+          pinnedManifest,
+          serverManifest,
+        );
+        if (comparison === 'up-to-date') {
+          return {status: 'up-to-date'};
+        }
+        return {
+          status: 'update-available',
+          serverUrls: resolveManifestAssetUrls(serverManifest, scope),
+        };
+      }
+    }
+  } catch {
+    return {status: 'offline'};
+  }
+
+  // Fallback for older builds without app-assets.json
   let serverIndexRes: Response;
   try {
     serverIndexRes = await fetchFresh(indexUrl);
@@ -336,12 +410,15 @@ sw.addEventListener('install', (event) => {
 sw.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Remove unknown legacy caches while strictly preserving pinned-app-cache
+      // Remove unknown legacy caches while strictly preserving pinned, staging, and website caches
       const keys = await caches.keys();
       await Promise.all(
         keys
           .filter(
-            (name) => name !== PINNED_CACHE_NAME && name !== WEBSITE_CACHE_NAME,
+            (name) =>
+              name !== PINNED_CACHE_NAME &&
+              name !== PINNED_STAGING_CACHE_NAME &&
+              name !== WEBSITE_CACHE_NAME,
           )
           .map((name) => caches.delete(name)),
       );

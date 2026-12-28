@@ -1,9 +1,15 @@
 export const PINNED_CACHE_NAME = 'pinned-app-cache';
 export const PINNED_STAGING_CACHE_NAME = 'pinned-app-cache-staging';
 export const WEBSITE_CACHE_NAME = 'website-live-cache';
+export const APP_ASSETS_MANIFEST_FILE = 'app-assets.json';
 export const UPDATE_FETCH_HEADER = 'X-LocalNote-Update-Fetch';
 export const APP_QUERY_PARAM = 'app';
 export const APP_QUERY_VALUE = '1';
+
+export interface AppAssetsManifest {
+  buildId: string;
+  assets: string[];
+}
 
 export type UpdateCheckStatus =
   | 'idle'
@@ -211,4 +217,91 @@ export function areSnapshotsIdentical(
 export function getCanonicalIndexUrl(scopeUrl: string): string {
   const normalizedScope = scopeUrl.endsWith('/') ? scopeUrl : `${scopeUrl}/`;
   return new URL('index.html', normalizedScope).href;
+}
+
+export function getCanonicalAppAssetsUrl(scopeUrl: string): string {
+  const normalizedScope = scopeUrl.endsWith('/') ? scopeUrl : `${scopeUrl}/`;
+  return new URL(APP_ASSETS_MANIFEST_FILE, normalizedScope).href;
+}
+
+/**
+ * Validates and normalizes an app-assets.json payload.
+ * Returns null if the JSON is malformed or missing a deterministic buildId.
+ */
+export function parseAppAssetsManifest(raw: unknown): AppAssetsManifest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as {buildId?: unknown; assets?: unknown};
+  if (typeof candidate.buildId !== 'string' || !candidate.buildId.trim()) {
+    return null;
+  }
+  if (!Array.isArray(candidate.assets)) {
+    return null;
+  }
+  const seen = new Set<string>();
+  const assets: string[] = [];
+  for (const item of candidate.assets) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (
+      lower.startsWith('http://') ||
+      lower.startsWith('https://') ||
+      lower.startsWith('data:') ||
+      lower.startsWith('blob:') ||
+      lower.startsWith('javascript:') ||
+      lower.endsWith(`/${APP_ASSETS_MANIFEST_FILE}`) ||
+      lower === APP_ASSETS_MANIFEST_FILE ||
+      lower.endsWith('/sw.js') ||
+      lower === 'sw.js'
+    ) {
+      continue;
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      assets.push(trimmed);
+    }
+  }
+  assets.sort();
+  return {
+    buildId: candidate.buildId.trim(),
+    assets,
+  };
+}
+
+/**
+ * Compares the cached app-assets.json buildId against the server manifest.
+ * If the pinned build predates app-assets.json (null), treat the server build
+ * as newer so upgrading works seamlessly on the first pass.
+ */
+export function compareAppAssetsManifests(
+  pinned: AppAssetsManifest | null,
+  server: AppAssetsManifest,
+): 'up-to-date' | 'update-available' {
+  if (!pinned || !pinned.buildId) return 'update-available';
+  return pinned.buildId === server.buildId ? 'up-to-date' : 'update-available';
+}
+
+/**
+ * Resolves all manifest asset paths (plus index.html and app-assets.json)
+ * to deduplicated, canonical same-origin URLs relative to the app scope.
+ */
+export function resolveManifestAssetUrls(
+  manifest: AppAssetsManifest,
+  scopeUrl: string,
+): string[] {
+  const normalizedScope = scopeUrl.endsWith('/') ? scopeUrl : `${scopeUrl}/`;
+  const indexUrl = getCanonicalIndexUrl(normalizedScope);
+  const manifestUrl = getCanonicalAppAssetsUrl(normalizedScope);
+  const all = normalizeSameOriginUrls(
+    [indexUrl, manifestUrl, ...manifest.assets],
+    normalizedScope,
+  );
+  return all.filter((url) => {
+    try {
+      return !new URL(url).pathname.endsWith('/sw.js');
+    } catch {
+      return false;
+    }
+  });
 }
