@@ -212,7 +212,7 @@ export function usePWAInstall() {
 
     let cleanupUpdateWatcher: (() => void) | undefined;
 
-    // Register custom Service Worker in prompt mode — NEVER auto-reload
+    // Prompt mode: a new service worker must never reload the page by itself
     registerSW({
       immediate: true,
       onOfflineReady() {
@@ -320,13 +320,13 @@ export function usePWAInstall() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setUpdateStatus('offline');
       setUpdateMessage(
-        'You are offline — running on your saved local version.',
+        'You are offline. Local Note keeps working from the saved copy.',
       );
       return;
     }
 
     try {
-      // Gently check for a newer SW registration in the background (never activates it)
+      // Looks for a newer service worker without activating it
       const registration =
         registrationRef.current ??
         ('serviceWorker' in navigator
@@ -338,18 +338,17 @@ export function usePWAInstall() {
       }
 
       const scope = getAppScopeUrl();
-      // Strictly fetch ./app-assets.json from 'self' with cache: 'no-store'
       const serverPayload = await fetchServerAppAssetsManifest(scope);
       if (!serverPayload) {
         setUpdateStatus('offline');
         setUpdateMessage(
-          'You are offline — running on your saved local version.',
+          'You are offline. Local Note keeps working from the saved copy.',
         );
         return;
       }
 
       // Compare buildId against app-assets.json inside pinned-app-cache
-      // (missing manifest in an older pinned build seamlessly triggers update-available)
+      // (older pinned builds have no manifest and count as out of date)
       const pinnedManifest = await readPinnedAppAssetsManifest(scope);
       const comparison = compareAppAssetsManifests(
         pinnedManifest,
@@ -368,7 +367,7 @@ export function usePWAInstall() {
     } catch {
       setUpdateStatus('offline');
       setUpdateMessage(
-        'You are offline — running on your saved local version.',
+        'You are offline. Local Note keeps working from the saved copy.',
       );
     }
   }, [updateStatus]);
@@ -412,8 +411,8 @@ export function usePWAInstall() {
   }, [updateStatus]);
 
   /**
-   * Step 2: Downloads all new app-shell files into pinned-app-cache-staging
-   * with real streamed progress. Does NOT touch pinned-app-cache or reload.
+   * Downloads the new build into pinned-app-cache-staging. Leaves
+   * pinned-app-cache alone and does not reload.
    */
   const applyUpdate = useCallback(async () => {
     if (updateStatus === 'downloading' || updateStatus === 'applying') return;
@@ -478,12 +477,9 @@ export function usePWAInstall() {
   }, [updateStatus]);
 
   /**
-   * Step 3: Strictly awaited single-pass swap before reloading:
-   * 1) Flush pending note autosave
-   * 2) Verify every staged entry (incl. index.html + app-assets.json)
-   * 3) Clear old pinned-app-cache, copy every entry with canonical keys, delete staging
-   * 4) If a waiting Service Worker exists, skipWaiting & await activation (with timeout)
-   * 5) Reload cleanly ONCE preserving ?app=1 (no controllerchange race)
+   * Swaps the staged build in and reloads. Order matters: pending edits are
+   * saved first, and the waiting service worker is activated before the reload
+   * so controllerchange cannot trigger a second one.
    */
   const confirmReloadNow = useCallback(
     async (onBeforeReload?: () => Promise<void> | void) => {
@@ -492,15 +488,12 @@ export function usePWAInstall() {
       setUpdateMessage(null);
 
       try {
-        // 1. Flush pending note autosave
         if (onBeforeReload) {
           await onBeforeReload();
         }
 
-        // 2 & 3 & 4. Verify staging, clear+copy pinned-app-cache, delete staging
         await commitStagedUpdate(getAppScopeUrl());
 
-        // 5. Activate waiting SW cleanly without controllerchange double-reload race
         const registration =
           registrationRef.current ??
           ('serviceWorker' in navigator
@@ -553,7 +546,6 @@ export function usePWAInstall() {
 
         setHasWaitingUpdate(false);
 
-        // 6. Single clean reload preserving ?app=1
         performAppReload();
       } catch (err) {
         hasTriggeredReloadRef.current = false;
