@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {X} from 'lucide-react';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 import type {Notebook, NotebookColor, NotebookIcon} from '../types/notebook';
 import {
   NOTEBOOK_COLORS,
@@ -43,6 +44,8 @@ export function NotebookModal({
     }
     setError('');
   }, [open, editingNotebook]);
+
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

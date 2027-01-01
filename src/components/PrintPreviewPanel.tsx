@@ -12,6 +12,7 @@ import type {Note, Notebook, StoredImage} from '../types/notebook';
 import {
   formatExportMeta,
   sanitizeHtmlForPreview,
+  unfoldDetails,
   type ExportOptions,
   type HtmlExportSection,
 } from '../utils/exportUtils';
@@ -158,7 +159,7 @@ export function PrintPreviewPanel({
 
   const sanitizedPreviewHtml = useMemo(() => {
     const safe = sanitizeHtmlForPreview(section.contentHtml) || '<p></p>';
-    return renderMathEquationsInHtml(safe);
+    return renderMathEquationsInHtml(unfoldDetails(safe));
   }, [section.contentHtml]);
 
   const updateOption = (key: 'includeDivider' | 'includeMeta', val: boolean) => {

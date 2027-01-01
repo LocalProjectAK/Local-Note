@@ -1,4 +1,5 @@
 import {AlertTriangle, X} from 'lucide-react';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -21,6 +22,8 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  useEscapeKey(open, onCancel);
+
   if (!open) return null;
 
   return (

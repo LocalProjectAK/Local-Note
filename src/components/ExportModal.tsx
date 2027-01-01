@@ -41,6 +41,7 @@ import {
   ImageUrlRegistry,
   resolveNoteImages,
 } from '../utils/imageUtils';
+import {renderMathForHtmlFile} from '../utils/mathEquationUtils';
 import {
   buildArchiveNoteFilenames,
   estimateZipExportBytes,
@@ -384,7 +385,7 @@ export function ExportModal({
               getImage,
               'dataUrl',
             );
-            return {...sec, contentHtml: res.html};
+            return {...sec, contentHtml: renderMathForHtmlFile(res.html)};
           }),
         );
         const html = buildStandaloneHtml(

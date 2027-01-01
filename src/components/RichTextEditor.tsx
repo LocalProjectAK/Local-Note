@@ -5,7 +5,12 @@ import {
   useEditor,
 } from '@tiptap/react';
 import {BubbleMenu} from '@tiptap/react/menus';
-import {NodeSelection, TextSelection} from '@tiptap/pm/state';
+import {
+  EditorState,
+  NodeSelection,
+  Selection,
+  TextSelection,
+} from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Image, {type ImageOptions} from '@tiptap/extension-image';
 import Subscript from '@tiptap/extension-subscript';
@@ -418,6 +423,10 @@ export function RichTextEditor({
           isSupportedImageType(f.type),
         );
         if (files.length === 0) return false;
+        // Word and Excel copy a picture of the text next to the text itself
+        const html = event.clipboardData?.getData('text/html') ?? '';
+        const copied = new DOMParser().parseFromString(html, 'text/html').body;
+        if (copied.textContent?.trim()) return false;
         event.preventDefault();
         void insertImageFilesRef.current(files);
         return true;
@@ -437,7 +446,9 @@ export function RichTextEditor({
         return true;
       },
     },
-    onUpdate({editor: ed}) {
+    onUpdate({editor: ed, transaction}) {
+      // Opening a note can add an empty last line, which is not an edit
+      if (!transaction.docChanged) return;
       onChangeRef.current(ed.getHTML());
       scheduleEditorMetaEmitRef.current?.();
     },
@@ -450,35 +461,53 @@ export function RichTextEditor({
     },
   });
 
+  const insertImageNodes = (attrsList: object[], dropPos?: number) => {
+    if (!editor) return;
+    const chain = editor.chain().focus();
+    if (typeof dropPos === 'number') {
+      chain.setTextSelection(Math.min(dropPos, editor.state.doc.content.size));
+    }
+    // One insert for all: an inserted image stays selected, so a second insert would replace it
+    chain
+      .insertContent(attrsList.map((attrs) => ({type: 'image', attrs})))
+      .run();
+    // For the same reason the cursor moves on, or the next typed letter replaces the image
+    const {doc, selection, tr} = editor.state;
+    const after = Selection.findFrom(doc.resolve(selection.to), 1, true);
+    if (after) editor.view.dispatch(tr.setSelection(after));
+  };
+
   insertImageFilesRef.current = async (files: File[], dropPos?: number) => {
     if (!editor || readOnlyRef.current) return;
     setImageError(null);
+    const startedInNoteId = lastNoteIdRef.current;
+    const attrsList: object[] = [];
+    let error: string | null = null;
     for (const file of files) {
       try {
         const compressed = await compressImageFile(file);
+        if (editor.isDestroyed || lastNoteIdRef.current !== startedInNoteId) {
+          onNotify?.('Image not added: you switched notes before it was ready.');
+          return;
+        }
         const saved = await onSaveImageRef.current(compressed);
         editorImageUrlRegistry.acquire(saved);
-        const alt = file.name
-          ? file.name.replace(/\.[^.]+$/, '')
-          : 'Pasted image';
-        const chain = editor.chain().focus();
-        if (typeof dropPos === 'number') {
-          chain.setTextSelection(dropPos);
-        }
-        chain
-          .setImage({
-            src: buildLocalImageSrc(saved.id),
-            alt,
-            width: saved.width,
-            height: saved.height,
-          })
-          .run();
+        attrsList.push({
+          src: buildLocalImageSrc(saved.id),
+          alt: file.name ? file.name.replace(/\.[^.]+$/, '') : 'Pasted image',
+          width: saved.width,
+          height: saved.height,
+        });
       } catch (err) {
-        setImageError(
-          err instanceof Error ? err.message : 'Could not insert image.',
-        );
+        error = err instanceof Error ? err.message : 'Could not insert image.';
       }
     }
+    if (editor.isDestroyed || lastNoteIdRef.current !== startedInNoteId) {
+      onNotify?.('Image not added: you switched notes before it was ready.');
+      return;
+    }
+    if (attrsList.length > 0) insertImageNodes(attrsList, dropPos);
+    setImageError(error);
   };
 
   // Sync editor content only when switching to a different note or restoring a version snapshot
@@ -507,6 +536,14 @@ export function RichTextEditor({
         savedSelectionRef.current = null;
         setImageError(null);
         clearFindHighlights(editor);
+        // Fresh undo history, or Undo brings the previous note's text into this one
+        editor.view.updateState(
+          EditorState.create({
+            doc: editor.state.doc,
+            plugins: editor.state.plugins,
+          }),
+        );
+        editorContainerRef.current?.scrollTo(0, 0);
       }
       emitEditorMetaNowRef.current?.();
     }
@@ -842,7 +879,7 @@ export function RichTextEditor({
       }
     }
 
-    editor.chain().focus().insertContent({type: 'image', attrs}).run();
+    insertImageNodes([attrs]);
     setEditingChart(null);
   };
 
@@ -975,7 +1012,7 @@ export function RichTextEditor({
   };
 
   return (
-    <div className="relative flex flex-col flex-1 min-h-0">
+    <div className="relative flex flex-col flex-1 min-w-0 min-h-0">
       {!readOnly && (
         <div
           className="no-print relative border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 px-6 sm:px-10 py-2"
@@ -983,7 +1020,7 @@ export function RichTextEditor({
           aria-label="Formatting toolbar"
         >
           <div className={`${contentWidthClass} flex flex-wrap items-center gap-1`}>
-            <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => editor.chain().focus().toggleSubscript().run()}
@@ -1037,7 +1074,7 @@ export function RichTextEditor({
               </button>
             </div>
 
-            <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => editor.chain().focus().toggleBold().run()}
@@ -1169,7 +1206,7 @@ export function RichTextEditor({
               </button>
             </div>
 
-            <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() =>
@@ -1208,7 +1245,7 @@ export function RichTextEditor({
               </button>
             </div>
 
-            <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => editor.chain().focus().toggleBulletList().run()}
@@ -1308,7 +1345,7 @@ export function RichTextEditor({
               </button>
             </div>
 
-            <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <div ref={tableMenuRef} className="relative">
                 <button
                   type="button"
@@ -1594,7 +1631,7 @@ export function RichTextEditor({
               </button>
             </div>
 
-            <div className="flex items-center gap-0.5">
+            <div className="flex flex-wrap items-center gap-0.5">
               <button
                 type="button"
                 onClick={() =>

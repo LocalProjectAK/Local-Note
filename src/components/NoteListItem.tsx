@@ -90,7 +90,7 @@ export function NoteListItem({
           className={`flex items-start pt-4 pl-2.5 pr-0.5 transition-opacity shrink-0 ${
             selectMode || isChecked
               ? 'opacity-100'
-              : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+              : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100'
           }`}
         >
           {isChecked ? (
@@ -183,7 +183,7 @@ export function NoteListItem({
             className={`p-1.5 rounded-md transition-all ${
               isPinned
                 ? 'opacity-100 text-amber-600 dark:text-amber-400 hover:bg-amber-100/70 dark:hover:bg-amber-950/50'
-                : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
+                : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
             }`}
           >
             <Pin className="w-3.5 h-3.5" />
@@ -197,7 +197,7 @@ export function NoteListItem({
             }}
             aria-label={`Move "${displayTitle}" to Trash`}
             title="Move note to Trash"
-            className="p-1.5 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-all"
+            className="p-1.5 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-all"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>

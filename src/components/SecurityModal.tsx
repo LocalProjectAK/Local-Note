@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {AlertTriangle, Lock, ShieldCheck, Unlock, X} from 'lucide-react';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 import type {AutoLockMinutes, SecurityMeta} from '../types/notebook';
 import {LocalSecretInput} from './LocalSecretInput';
 
@@ -59,7 +60,10 @@ export function SecurityModal({
     setBusy(false);
     setError('');
     setStatusMessage('');
-  }, [open, security]);
+    // Only on open: `security` also changes on success, which would clear the message
+  }, [open]);
+
+  useEscapeKey(open && !busy, onClose);
 
   if (!open) return null;
 
@@ -80,6 +84,7 @@ export function SecurityModal({
           'Vault lock removed. Notes are now stored unencrypted locally.',
         );
         setCurrentPass('');
+        setMode('set');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to remove lock.');
       } finally {

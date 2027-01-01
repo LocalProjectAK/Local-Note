@@ -1,4 +1,5 @@
 import {Lock} from 'lucide-react';
+import type {SaveState} from '../hooks/useNoteAutosave';
 import {
   EDITOR_FONT_SIZE_PRESETS,
   formatSavedAgo,
@@ -7,7 +8,7 @@ import {
 
 interface EditorStatusBarProps {
   stats: {words: number; chars: number};
-  saving: boolean;
+  saveState: SaveState;
   savedAt: number;
   now: number;
   vaultEnabled: boolean;
@@ -17,7 +18,7 @@ interface EditorStatusBarProps {
 
 export function EditorStatusBar({
   stats,
-  saving,
+  saveState,
   savedAt,
   now,
   vaultEnabled,
@@ -38,9 +39,19 @@ export function EditorStatusBar({
           |
         </span>
         <span data-testid="save-status">
-          {saving
-            ? 'Saving…'
-            : `Saved locally • ${formatSavedAgo(savedAt, now)}`}
+          {saveState === 'error' ? (
+            <span
+              role="alert"
+              className="font-semibold text-rose-600 dark:text-rose-400"
+            >
+              Not saved. This device may be out of space. Copy your text
+              somewhere safe.
+            </span>
+          ) : saveState === 'saving' ? (
+            'Saving…'
+          ) : (
+            `Saved locally • ${formatSavedAgo(savedAt, now)}`
+          )}
         </span>
         {vaultEnabled && (
           <>

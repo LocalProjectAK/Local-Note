@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
 import {Download, FileJson, Upload, X} from 'lucide-react';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 import type {BackupData, Note, Notebook, StoredImage} from '../types/notebook';
+import {formatIsoDate} from '../utils/calendarUtils';
 import {decryptBackupPayload, encryptBackupPayload} from '../utils/crypto';
 import {downloadTextFile} from '../utils/exportUtils';
 import {LocalSecretInput} from './LocalSecretInput';
@@ -57,6 +59,8 @@ export function BackupModal({
     setBusy(false);
   }, [open]);
 
+  useEscapeKey(open && !busy, onClose);
+
   if (!open) return null;
 
   const handleExport = async () => {
@@ -79,7 +83,7 @@ export function BackupModal({
         notes,
         ...(images.length > 0 ? {images} : {}),
       });
-      const stamp = new Date().toISOString().slice(0, 10);
+      const stamp = formatIsoDate(new Date());
       downloadTextFile(
         `Local_Note_Backup_${stamp}.json`,
         JSON.stringify(envelope, null, 2),
@@ -103,6 +107,8 @@ export function BackupModal({
     setError('');
     setSuccess('');
     const file = e.target.files?.[0];
+    // Lets the same file be picked again
+    e.target.value = '';
     if (!file) return;
     setSelectedFileName(file.name);
     try {
@@ -133,11 +139,15 @@ export function BackupModal({
       if (restoreStrategy === 'replace') {
         setBusy(false);
         onRequestReplaceConfirm(data, async () => {
-          await onRestoreBackup(data, 'replace');
-          setSuccess(
-            `Restored ${data.notebooks.length} notebooks and ${data.notes.length} notes (replaced existing data).`,
-          );
-          setRestorePass('');
+          try {
+            await onRestoreBackup(data, 'replace');
+            setSuccess(
+              `Restored ${data.notebooks.length} notebooks and ${data.notes.length} notes (replaced existing data).`,
+            );
+            setRestorePass('');
+          } catch {
+            setError('Could not restore this backup. Your notes were not changed.');
+          }
         });
         return;
       }
