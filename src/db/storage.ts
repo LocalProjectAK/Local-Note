@@ -667,7 +667,7 @@ export async function mergeBackupData(
 }
 
 /**
- * Lightweight zero-decryption record counts for the sidebar storage meter hover tooltip.
+ * Record counts for the storage meter. Works while the vault is locked.
  */
 export async function getStorageRecordCounts(): Promise<{
   noteCount: number;
