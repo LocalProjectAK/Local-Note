@@ -115,7 +115,7 @@ function fromKelvin(kelvin: number, unitId: string): number {
 }
 
 /**
- * Formats numbers cleanly without floating-point artifacts like
+ * Formats numbers without floating-point artifacts like
  * 0.00000000000002 or 76.99999999999999, using scientific notation for
  * very small or very large lab values.
  */
@@ -131,7 +131,7 @@ export function formatConvertedValue(value: number): string {
     return `${cleanMantissa}e${exponent}`;
   }
 
-  // Round to 10 significant digits first to scrub binary float noise, then cap decimals cleanly
+  // 10 significant digits hides binary float noise
   const scrubbed = Number(value.toPrecision(10));
   if (Math.abs(scrubbed) < 1e-12) return '0';
   const maxDecimals = abs >= 1000 ? 4 : abs >= 1 ? 6 : 8;

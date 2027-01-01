@@ -63,7 +63,7 @@ function convertInlineTags(html: string): string {
     const alt = decodeHtmlEntities((altMatch?.[1] ?? altMatch?.[2] ?? '').trim());
     return alt ? `[Image: ${alt}]` : '[Image]';
   });
-  // Preserve sub and sup explicitly so chemical formulas like H<sub>2</sub>O and SO<sub>4</sub><sup>2-</sup> survive Markdown export
+  // Markdown has no sub/sup syntax, so formulas keep the HTML tags
   out = out.replace(/<sub[^>]*>([\s\S]*?)<\/sub>/gi, (_, inner) => `<sub>${convertInlineTags(inner)}</sub>`);
   out = out.replace(/<sup[^>]*>([\s\S]*?)<\/sup>/gi, (_, inner) => `<sup>${convertInlineTags(inner)}</sup>`);
   out = out.replace(/<u[^>]*>([\s\S]*?)<\/u>/gi, (_, inner) => `<u>${convertInlineTags(inner)}</u>`);
@@ -176,14 +176,12 @@ export function htmlToMarkdown(html: string, title?: string): string {
   }
 
   let remaining = (html || '').trim();
-  // Tokenize top-level blocks cleanly
   const blockPattern =
     /<(h[1-6]|pre|blockquote|table|ul|ol|hr|p|div)(?:\s[^>]*)?>[\s\S]*?<\/\1>|<hr\s*\/?>/gi;
 
-  // Fallback-safe sequential scanner for nested ul/ol/table/blockquote
+  // Sequential scan, because ul/ol/table/blockquote can nest
   let pos = 0;
   while (pos < remaining.length) {
-    // Skip whitespace
     while (pos < remaining.length && /\s/.test(remaining[pos])) pos++;
     if (pos >= remaining.length) break;
 

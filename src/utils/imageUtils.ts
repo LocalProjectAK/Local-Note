@@ -113,7 +113,7 @@ function replaceOrInsertSrcAttr(imgTag: string, resolvedUrl: string): string {
 }
 
 /**
- * Shared local image resolver used by live Export Preview, HTML export, PDF export, and DOCX export.
+ * Resolves stored images for the export preview and the HTML, PDF and DOCX exports.
  */
 export async function resolveNoteImages(
   html: string,
@@ -193,7 +193,7 @@ export async function compressImageFile(file: Blob): Promise<{
       MAX_IMAGE_DIMENSION,
     );
 
-    // Keep reasonably sized GIFs directly to preserve potential animation
+    // Re-encoding would drop the animation
     if (
       mime === 'image/gif' &&
       file.size <= 2 * 1024 * 1024 &&

@@ -19,7 +19,7 @@ export interface ChartSpec {
   rows: ChartParsedRow[];
 }
 
-// Color-blind-friendly Okabe-Ito inspired palette with strong contrast on white (#ffffff)
+// Based on the Okabe-Ito color-blind-safe palette
 export const CHART_PALETTE = [
   '#0072b2', // blue
   '#e69f00', // amber-orange
@@ -277,11 +277,10 @@ export function renderChartToCanvas(
   ctx.save();
   ctx.scale(dpr, dpr);
 
-  // Clean #ffffff card surface
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
-  // Subtle crisp card outline so chart stays cleanly framed on both light & dark notes
+  // Without an outline the chart blends into light notes
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1;
   ctx.strokeRect(0.5, 0.5, logicalWidth - 1, logicalHeight - 1);
@@ -382,7 +381,6 @@ export function renderChartToCanvas(
       }
     }
 
-    // Legend on the right
     const legendX = logicalWidth - legendWidth - 22;
     const maxLegendRows = Math.min(slices.length, 10);
     const rowHeight = Math.min(34, Math.max(24, bodyHeight / Math.max(1, maxLegendRows)));
@@ -434,7 +432,6 @@ export function renderChartToCanvas(
     return;
   }
 
-  // Bar & Line cartesian plot area
   const bounds = computeNiceAxisBounds(
     spec.rows.map((r) => r.value),
     5,
@@ -458,7 +455,6 @@ export function renderChartToCanvas(
     return plotBottom - ratio * plotHeight;
   };
 
-  // Gridlines + Y-axis labels
   for (const tick of bounds.ticks) {
     const ty = yForValue(tick);
     const isZero = tick === 0;
@@ -495,7 +491,6 @@ export function renderChartToCanvas(
         drawRoundedBar(ctx, barX, topY, barWidth, barHeight, 6, isNegative);
       }
 
-      // Value label
       const valueText = formatChartValue(row.value, unit);
       ctx.font = `600 11px ${FONT_STACK}`;
       ctx.fillStyle = '#0f172a';
@@ -507,7 +502,6 @@ export function renderChartToCanvas(
       ctx.fillText(valueText, centerX, labelY);
     });
   } else {
-    // Line Graph
     const points = spec.rows.map((row, idx) => {
       const x =
         count === 1
@@ -517,7 +511,6 @@ export function renderChartToCanvas(
       return {x, y, row};
     });
 
-    // Subtle vertical guides
     ctx.strokeStyle = '#f1f5f9';
     ctx.lineWidth = 1;
     for (const pt of points) {
@@ -527,7 +520,6 @@ export function renderChartToCanvas(
       ctx.stroke();
     }
 
-    // Soft area fill when non-negative or multi-point
     if (points.length >= 2) {
       ctx.beginPath();
       ctx.moveTo(points[0].x, zeroY);
@@ -540,7 +532,6 @@ export function renderChartToCanvas(
       ctx.fill();
     }
 
-    // Crisp connecting line
     if (points.length >= 2) {
       ctx.beginPath();
       ctx.moveTo(points[0].x, points[0].y);
@@ -554,7 +545,6 @@ export function renderChartToCanvas(
       ctx.stroke();
     }
 
-    // Data points + value labels
     for (const pt of points) {
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
@@ -577,7 +567,6 @@ export function renderChartToCanvas(
     }
   }
 
-  // X-axis category labels
   const needsAngle = count > 6 || slotWidth < 72;
   spec.rows.forEach((row, idx) => {
     const centerX = plotLeft + slotWidth * idx + slotWidth / 2;

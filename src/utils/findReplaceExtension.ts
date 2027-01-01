@@ -225,7 +225,7 @@ export function replaceAllMatches(
   if (current.matches.length === 0) return 0;
 
   const tr = editor.state.tr;
-  // Apply from back to front in a single transaction so positions never shift and Ctrl+Z undoes atomically
+  // Back to front so positions stay valid; one transaction so one undo reverts it all
   for (let i = current.matches.length - 1; i >= 0; i--) {
     const m = current.matches[i];
     tr.insertText(replacement, m.from, m.to);

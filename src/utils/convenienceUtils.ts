@@ -89,8 +89,7 @@ export function buildDuplicateTitle(originalTitle: string): string {
 }
 
 /**
- * Rewrites embedded image IDs inside note HTML when duplicating a note so each
- * copy owns independent IndexedDB image records.
+ * Points a duplicated note at its own copies of the images.
  * Only touches `data-image-id="..."` and `local-img://<id>` references,
  * leaving chart specs and all other attributes intact.
  */

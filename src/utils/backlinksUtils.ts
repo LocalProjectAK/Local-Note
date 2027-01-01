@@ -25,8 +25,7 @@ export function extractNoteLinkIdsFromHtml(html: string): string[] {
 }
 
 /**
- * Computes non-trashed notes that link to targetNoteId purely in memory
- * (excludes self-links and trashed notes).
+ * Notes that link to targetNoteId, without the note itself or trashed notes.
  */
 export function computeBacklinks(
   notes: readonly Note[],

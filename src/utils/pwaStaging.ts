@@ -115,8 +115,8 @@ export async function cleanupStagedCache(): Promise<void> {
 }
 
 /**
- * Fetches ./app-assets.json strictly from 'self' with cache: 'no-store'
- * and UPDATE_FETCH_HEADER so the Service Worker never serves a pinned copy.
+ * Fetches ./app-assets.json from the network. UPDATE_FETCH_HEADER stops the
+ * service worker from answering with the pinned copy.
  */
 export async function fetchServerAppAssetsManifest(
   scopeUrl: string,
@@ -180,10 +180,9 @@ export interface StageUpdateOptions {
 }
 
 /**
- * Downloads EVERY asset listed in ./app-assets.json (plus index.html and
- * app-assets.json itself) from 'self' with cache: 'no-store' into
- * pinned-app-cache-staging with real streamed progress.
- * NEVER touches pinned-app-cache. Deletes staging cache on cancel or any error.
+ * Downloads everything listed in ./app-assets.json, plus index.html and the
+ * manifest itself, into pinned-app-cache-staging. pinned-app-cache is not
+ * touched, and staging is deleted on cancel or error.
  */
 export async function stagePinnedUpdate({
   scopeUrl,
@@ -278,7 +277,7 @@ export async function stagePinnedUpdate({
     completedFiles = 1;
     emitProgress('app-assets.json', true);
 
-    // Download every single app-shell asset sequentially (gentle on 8GB RAM laptops)
+    // One at a time to limit memory use
     for (const url of downloadUrls) {
       throwIfAborted(signal);
       const displayName = getAssetDisplayName(url, normalizedScope);
@@ -318,7 +317,7 @@ export async function stagePinnedUpdate({
         });
 
       await stagingCache.put(url, responseToStore());
-      // Ensure canonical scope entry mirrors index.html for Installed App navigation
+      // The installed app opens the scope root, so it needs its own entry
       if (url === indexUrl) {
         await stagingCache.put(normalizedScope, responseToStore());
       }
@@ -329,7 +328,6 @@ export async function stagePinnedUpdate({
       emitProgress(displayName, true);
     }
 
-    // Verify EVERY required entry exists in pinned-app-cache-staging
     const verifyIndex = await stagingCache.match(indexUrl, {ignoreSearch: true});
     const verifyManifest = await stagingCache.match(manifestUrl, {
       ignoreSearch: true,
@@ -368,10 +366,8 @@ export async function stagePinnedUpdate({
 }
 
 /**
- * Verifies every required entry exists in pinned-app-cache-staging (including
- * index.html and app-assets.json), clears old entries from pinned-app-cache,
- * copies EVERY entry with canonical keys, verifies the committed snapshot, and
- * deletes pinned-app-cache-staging.
+ * Replaces pinned-app-cache with the staged build. Staging is checked before the
+ * old entries are cleared, and the result is checked before staging is deleted.
  */
 export async function commitStagedUpdate(scopeUrl: string): Promise<void> {
   if (typeof caches === 'undefined') {
@@ -394,7 +390,6 @@ export async function commitStagedUpdate(scopeUrl: string): Promise<void> {
     throw new Error('Staged update cache is empty. Please retry the update.');
   }
 
-  // Strictly verify index.html and app-assets.json before mutating pinned-app-cache
   const stagedIndexRes = await stagingCache.match(indexUrl, {
     ignoreSearch: true,
   });
@@ -421,7 +416,6 @@ export async function commitStagedUpdate(scopeUrl: string): Promise<void> {
     );
   }
 
-  // Verify every URL listed in staged app-assets.json exists in staging
   const requiredUrls = resolveManifestAssetUrls(
     stagedManifest,
     normalizedScope,
@@ -435,7 +429,7 @@ export async function commitStagedUpdate(scopeUrl: string): Promise<void> {
     }
   }
 
-  // Read every staged entry into memory before clearing pinned-app-cache
+  // Read everything first so a failed read cannot leave the pinned cache empty
   const entries: Array<{url: string; response: Response}> = [];
   for (const req of stagedRequests) {
     const res = await stagingCache.match(req);
@@ -451,22 +445,19 @@ export async function commitStagedUpdate(scopeUrl: string): Promise<void> {
   const pinnedCache = await caches.open(PINNED_CACHE_NAME);
   const oldKeys = await pinnedCache.keys();
 
-  // Clear ALL old entries from pinned-app-cache first so no stale keys survive
   for (const oldReq of oldKeys) {
     await pinnedCache.delete(oldReq);
   }
 
-  // Copy every verified entry using canonical search-free URLs
+  // Keys are stored without query strings
   for (const entry of entries) {
     await pinnedCache.put(entry.url, entry.response.clone());
   }
 
-  // Guarantee canonical index.html, scope root, and app-assets.json keys exist
   await pinnedCache.put(indexUrl, stagedIndexRes.clone());
   await pinnedCache.put(normalizedScope, stagedIndexRes.clone());
   await pinnedCache.put(manifestUrl, stagedManifestRes.clone());
 
-  // Final verification on pinned-app-cache before deleting staging
   const committedIndex = await pinnedCache.match(indexUrl, {ignoreSearch: true});
   const committedManifest = await pinnedCache.match(manifestUrl, {
     ignoreSearch: true,

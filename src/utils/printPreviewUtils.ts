@@ -53,8 +53,7 @@ export function saveSharedExportOptions(opts: ExportOptions): void {
 }
 
 /**
- * Builds clean standalone white-paper HTML for direct iframe printing by reusing
- * the existing `buildStandaloneHtml` generator and sanitizing note HTML.
+ * Sanitized standalone HTML for printing from an iframe.
  */
 export function buildCleanPrintDocumentHtml(
   section: HtmlExportSection,
@@ -101,9 +100,8 @@ export function buildCleanPrintDocumentHtml(
 }
 
 /**
- * Builds a standalone offline HTML page for `Open Print Tab` (opened via `blob:`),
- * reusing `buildCleanPrintDocumentHtml` and adding a sticky top toolbar that hides
- * automatically under `@media print`.
+ * Same document with a toolbar on top, for `Open Print Tab`. The toolbar is
+ * hidden when printing.
  */
 export function buildPrintableTabHtml(
   section: HtmlExportSection,
@@ -197,7 +195,7 @@ export function buildPrintableTabHtml(
   `;
 
   const toolbarHtml = `<header class="ln-tab-bar">
-  <span class="ln-tab-bar-title">Print Preview — ${safeLabelForHeader(section.title)}</span>
+  <span class="ln-tab-bar-title">Print Preview: ${safeLabelForHeader(section.title)}</span>
   <div class="ln-tab-actions">
     <button type="button" id="ln-print-btn" class="ln-tab-btn ln-tab-btn-primary">Print / Save PDF</button>
     <button type="button" id="ln-close-btn" class="ln-tab-btn">Close Tab</button>

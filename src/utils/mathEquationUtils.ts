@@ -374,7 +374,6 @@ export function parseLatexToBuilderState(
   const base = createDefaultEquationState(display);
   if (!latex) return base;
 
-  // 1. Sum / Integral preset
   const limitMatch = latex.match(/^\\(sum|int)(?:\\limits)?(?=\s|_|\^|$)/);
   if (limitMatch) {
     const op = limitMatch[1];
@@ -398,7 +397,6 @@ export function parseLatexToBuilderState(
     };
   }
 
-  // 2. Fraction preset
   if (latex.startsWith('\\frac')) {
     const topStart = skipSpaces(latex, 5);
     const topGroup = readBraceGroup(latex, topStart);
@@ -416,7 +414,6 @@ export function parseLatexToBuilderState(
     }
   }
 
-  // 3. Root preset
   if (latex.startsWith('\\sqrt')) {
     let i = skipSpaces(latex, 5);
     let rootIndex = '';
@@ -438,7 +435,7 @@ export function parseLatexToBuilderState(
     }
   }
 
-  // 4. Left-side Isotope preset: {}_{sub}^{sup}\mathrm{Base}
+  // Isotope: {}_{sub}^{sup}\mathrm{Base}
   if (latex.startsWith('{}')) {
     const scripts = parseOptionalScripts(latex, 2);
     const rest = latex.slice(scripts.endIndex).trim();
@@ -460,7 +457,7 @@ export function parseLatexToBuilderState(
     }
   }
 
-  // 5. Right-side Ion preset: \mathrm{Base}_{sub}^{sup}
+  // Ion: \mathrm{Base}_{sub}^{sup}
   if (latex.startsWith('\\mathrm{')) {
     const baseGroup = readBraceGroup(latex, 7);
     if (baseGroup) {
@@ -481,7 +478,6 @@ export function parseLatexToBuilderState(
     }
   }
 
-  // 6. Custom LaTeX fallback
   return {
     ...base,
     tab: 'custom',
@@ -561,8 +557,8 @@ function resolveCssUrls(cssText: string, baseHref: string): string {
 
 /**
  * Extracts loaded KaTeX CSS rules and local `@font-face` declarations from
- * `document.styleSheets` so offline PDF/Print clones render equations cleanly
- * without pulling in Tailwind v4 `oklch()` rules.
+ * `document.styleSheets` for the PDF and print copies. Tailwind rules are left
+ * out because of their `oklch()` colors.
  */
 export function collectKatexCssFromDocument(): string {
   if (typeof document === 'undefined') return '';

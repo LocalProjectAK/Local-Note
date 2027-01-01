@@ -119,15 +119,14 @@ export function isInstalledAppWindow(loc?: Pick<Location, 'href' | 'search'>): b
 }
 
 /**
- * Normalizes HTML text for deterministic comparison across line endings and
- * trailing whitespace without ignoring asset hash or markup changes.
+ * Ignores line-ending and trailing-whitespace differences when comparing HTML.
  */
 export function normalizeHtmlForCompare(html: string): string {
   return html.replace(/\r\n/g, '\n').replace(/\s+/g, ' ').trim();
 }
 
 /**
- * Extracts strictly same-origin asset URLs referenced in an HTML document
+ * Extracts same-origin asset URLs referenced in an HTML document
  * (scripts, stylesheets, modulepreload links, icons, and web manifest).
  */
 export function extractAppShellAssetUrls(html: string, baseUrl: string): string[] {
@@ -272,7 +271,7 @@ export function parseAppAssetsManifest(raw: unknown): AppAssetsManifest | null {
 /**
  * Compares the cached app-assets.json buildId against the server manifest.
  * If the pinned build predates app-assets.json (null), treat the server build
- * as newer so upgrading works seamlessly on the first pass.
+ * as newer.
  */
 export function compareAppAssetsManifests(
   pinned: AppAssetsManifest | null,

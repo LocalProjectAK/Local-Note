@@ -833,7 +833,7 @@ export async function exportNotebookToZip({
       zip.file(entryName, buffer);
     }
 
-    // Yield to event loop so progress UI renders and intermediate buffers release on 8GB laptops
+    // Yield so the progress bar can paint
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
 

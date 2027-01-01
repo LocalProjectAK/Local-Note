@@ -82,7 +82,7 @@ async function persistInlineDataImages(
       imgEl.setAttribute('src', buildLocalImageSrc(stored.id));
       imgEl.setAttribute('data-image-id', stored.id);
     } catch {
-      // Remove corrupted image safely rather than storing raw base64 in LocalImage
+      // Drop unreadable images instead of keeping raw base64 in the note
       imgEl.remove();
     }
   }
@@ -396,7 +396,7 @@ export async function importZipArchiveFile(
       );
     }
 
-    // Yield between entries to keep 8GB-RAM devices responsive
+    // Yield between entries so the UI stays responsive
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
 

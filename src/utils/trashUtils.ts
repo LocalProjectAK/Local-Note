@@ -33,8 +33,8 @@ export function normalizeTrashPreferences(
 }
 
 /**
- * Ensures any pre-existing trashed note missing a valid numeric `trashedAt`
- * timestamp safely initializes `trashedAt = now` so it is never surprise-purged.
+ * Trashed notes without a valid `trashedAt` get the current time, so they are
+ * not purged straight away.
  */
 export function normalizeTrashedNotes(
   notes: Note[],

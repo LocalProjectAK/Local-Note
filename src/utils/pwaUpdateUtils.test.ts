@@ -152,7 +152,7 @@ test('staging cache constant and progress helpers compute honest percentages', (
     {percent: 100, mode: 'bytes'},
   );
 
-  // Falls back strictly to completedFiles / totalFiles when Content-Length is missing
+  // Falls back to completedFiles / totalFiles when Content-Length is missing
   assert.deepEqual(
     computeDownloadPercent({
       completedFiles: 5,
@@ -218,7 +218,7 @@ test('app-assets.json parser, comparator, and canonical URL resolver handle sing
     ],
   });
 
-  // Legacy pinned build lacking app-assets.json seamlessly triggers update-available
+  // Pinned builds without app-assets.json count as out of date
   assert.equal(compareAppAssetsManifests(null, parsed), 'update-available');
   assert.equal(
     compareAppAssetsManifests({buildId: 'build-v1', assets: []}, parsed),
