@@ -28,19 +28,19 @@ export function createStarterData(now = Date.now()): {
   ];
 
   const welcomeHtml = `
-<h2>100% Offline, Local &amp; Private</h2>
-<p>Everything in <strong>Local Note</strong> stays in your browser's local IndexedDB storage—no cloud servers, no accounts, and zero external requests.</p>
-<h3>Quick Keyboard Shortcuts</h3>
+<h2>Your notes stay on this device</h2>
+<p><strong>Local Note</strong> saves everything in this browser. There is no account and no server, so clearing the browser's site data also deletes your notes. Export a backup now and then.</p>
+<h3>Shortcuts</h3>
 <ul>
   <li><p><strong>Subscript (x<sub>2</sub>):</strong> Press <code>Ctrl + ,</code> (or <code>Cmd + ,</code> on Mac) to write H<sub>2</sub>O, C<sub>6</sub>H<sub>12</sub>O<sub>6</sub>, or SO<sub>4</sub><sup>2-</sup>.</p></li>
   <li><p><strong>Superscript (x<sup>2</sup>):</strong> Press <code>Ctrl + .</code> (or <code>Cmd + .</code> on Mac) for charges like Fe<sup>3+</sup> and scientific notation like 1.0 × 10<sup>-5</sup>.</p></li>
-  <li><p><strong>Special Symbols (Ω / π):</strong> Click the <strong>Symbols</strong> button in the toolbar to insert →, ⇌, Δ, °C, µL, Greek letters, and Unicode scripts in one click.</p></li>
+  <li><p><strong>Special Symbols (Ω / π):</strong> Click the <strong>Symbols</strong> button in the toolbar for →, ⇌, Δ, °C, µL and Greek letters.</p></li>
 </ul>
-<h3>Getting Started Checklist</h3>
+<h3>Things to try</h3>
 <ul data-type="taskList">
-  <li data-type="taskItem" data-checked="true"><label><input type="checkbox" checked="checked"><span></span></label><div><p>Try editing a chemical formula or inserting a table</p></div></li>
-  <li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Set an optional local Passphrase / PIN in <strong>Security</strong> to encrypt notes with AES-GCM</p></div></li>
-  <li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Export an encrypted <code>.json</code> backup for safekeeping</p></div></li>
+  <li data-type="taskItem" data-checked="true"><label><input type="checkbox" checked="checked"><span></span></label><div><p>Edit a chemical formula or insert a table</p></div></li>
+  <li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Set a passphrase or PIN under <strong>Security</strong> to encrypt your notes</p></div></li>
+  <li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Save an encrypted <code>.json</code> backup under <strong>Backup</strong></p></div></li>
 </ul>
 `.trim();
 
@@ -88,7 +88,7 @@ export function createStarterData(now = Date.now()): {
     {
       id: 'note_welcome_shortcuts',
       notebookId: officeNotebookId,
-      title: 'Welcome & Quick Shortcuts',
+      title: 'Welcome',
       contentHtml: welcomeHtml,
       plainText: htmlToPlainText(welcomeHtml),
       createdAt: now - 3600_000 * 3,

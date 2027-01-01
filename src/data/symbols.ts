@@ -22,7 +22,6 @@ export const SYMBOL_CATEGORIES: Array<{
 ];
 
 export const SCIENTIFIC_SYMBOLS: ScientificSymbol[] = [
-  // Chemistry & Reactions
   {char: '→', label: 'Right reaction arrow', keywords: 'arrow forward yields reaction', category: 'chemistry'},
   {char: '←', label: 'Left reaction arrow', keywords: 'arrow reverse back', category: 'chemistry'},
   {char: '↔', label: 'Resonance / double arrow', keywords: 'resonance arrow double', category: 'chemistry'},
@@ -40,7 +39,6 @@ export const SCIENTIFIC_SYMBOLS: ScientificSymbol[] = [
   {char: '⊖', label: 'Negative charge / standard', keywords: 'negative charge minus circle', category: 'chemistry'},
   {char: '‡', label: 'Transition state', keywords: 'transition state activated complex dagger', category: 'chemistry'},
 
-  // Greek Letters
   {char: 'α', label: 'alpha', keywords: 'alpha greek', category: 'greek'},
   {char: 'β', label: 'beta', keywords: 'beta greek', category: 'greek'},
   {char: 'γ', label: 'gamma', keywords: 'gamma greek', category: 'greek'},
@@ -65,7 +63,6 @@ export const SCIENTIFIC_SYMBOLS: ScientificSymbol[] = [
   {char: 'Φ', label: 'Phi (uppercase)', keywords: 'phi uppercase flux greek', category: 'greek'},
   {char: 'Ψ', label: 'Psi (uppercase)', keywords: 'psi uppercase wavefunction greek', category: 'greek'},
 
-  // Math & Lab Units
   {char: '±', label: 'Plus-minus', keywords: 'plus minus tolerance error uncertainty', category: 'math'},
   {char: '≈', label: 'Approximately equal', keywords: 'approx approximate', category: 'math'},
   {char: '≠', label: 'Not equal', keywords: 'not equal inequality', category: 'math'},
@@ -88,7 +85,6 @@ export const SCIENTIFIC_SYMBOLS: ScientificSymbol[] = [
   {char: 'µm', label: 'Micrometer / micron', keywords: 'micrometer micron length unit', category: 'math'},
   {char: 'Å', label: 'Angstrom', keywords: 'angstrom wavelength bond length unit', category: 'math'},
 
-  // Unicode Sub/Superscripts
   {char: '₀', label: 'Subscript 0', keywords: 'subscript zero 0', category: 'scripts'},
   {char: '₁', label: 'Subscript 1', keywords: 'subscript one 1', category: 'scripts'},
   {char: '₂', label: 'Subscript 2', keywords: 'subscript two 2', category: 'scripts'},
