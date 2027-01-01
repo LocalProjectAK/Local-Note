@@ -62,6 +62,10 @@ import {useEditorShortcuts} from './hooks/useEditorShortcuts';
 import {useLibraryViews} from './hooks/useLibraryViews';
 import {useNoteAutosave} from './hooks/useNoteAutosave';
 import {useNoteLinks} from './hooks/useNoteLinks';
+import {
+  announceVaultChange,
+  useOtherWindowSync,
+} from './hooks/useOtherWindowSync';
 import {usePWAInstall} from './hooks/usePWAInstall';
 import {useTheme} from './hooks/useTheme';
 import {useTrashCleanup} from './hooks/useTrashCleanup';
@@ -183,6 +187,7 @@ export default function App() {
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [security, setSecurity] = useState<SecurityMeta>({
     enabled: false,
@@ -202,7 +207,10 @@ export default function App() {
     if (typeof window === 'undefined') return true;
     if (window.innerWidth < 768) return false;
     try {
-      return localStorage.getItem('localNoteSidebarCollapsed') !== 'true';
+      const collapsed = localStorage.getItem('localNoteSidebarCollapsed');
+      // On an upright tablet an open sidebar leaves almost no room to write
+      if (collapsed === null) return window.innerWidth >= 1024;
+      return collapsed !== 'true';
     } catch {
       return true;
     }
@@ -328,6 +336,25 @@ export default function App() {
     cancelPendingSave,
   );
 
+  useOtherWindowSync({
+    active: !loading && !isLocked,
+    vaultSalt: security.salt,
+    notes,
+    notebooks,
+    vaultKeyRef,
+    flushPendingSaves,
+    cancelPendingSave,
+    onLibraryChanged: (nextNotebooks, nextNotes) => {
+      setNotebooks(nextNotebooks);
+      setNotes(nextNotes);
+      snapshotCacheRef.current.clear();
+      // Reloading the editor moves the cursor, so only do it for the open note
+      const before = notes.find((n) => n.id === selectedNoteId)?.contentHtml;
+      const after = nextNotes.find((n) => n.id === selectedNoteId)?.contentHtml;
+      if (before !== after) setExternalSyncVersion((v) => v + 1);
+    },
+  });
+
   // Re-render every 30s so relative times ("2m ago") stay current
   useEffect(() => {
     const id = setInterval(() => {
@@ -374,6 +401,9 @@ export default function App() {
           setStorageRefreshToken((t) => t + 1);
         }
       })
+      .catch(() => {
+        if (active) setLoadFailed(true);
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -386,7 +416,10 @@ export default function App() {
   // is then cleared from memory.
   const handleLockVault = useCallback(async () => {
     if (!security.enabled) return;
-    await flushPendingSaves();
+    if (!(await flushPendingSaves())) {
+      showToast('Not locked: your latest edits could not be saved yet.');
+      return;
+    }
     vaultKeyRef.current = null;
     snapshotCacheRef.current.clear();
     editorImageUrlRegistry.revokeAll();
@@ -400,7 +433,9 @@ export default function App() {
     setHistoryOpen(false);
     setHistorySnapshots([]);
     setPendingTrashNoteId(null);
+    setPendingBulkTrashIds(null);
     setPendingDeleteNotebook(null);
+    setConfirmState((s) => ({...s, open: false}));
     setFindOpen(false);
     setIsZenMode(false);
     setImportExportOpen(false);
@@ -409,7 +444,7 @@ export default function App() {
     setOutlineOpen(false);
     setOutlineHeadings([]);
     clearToast();
-  }, [security.enabled, flushPendingSaves, clearToast]);
+  }, [security.enabled, flushPendingSaves, showToast, clearToast]);
 
   useAutoLock(
     !isLocked && security.enabled,
@@ -496,21 +531,25 @@ export default function App() {
     [notes, selectedNoteId],
   );
 
-  // The open note must always be one of the visible notes
+  // The open note must be one of the visible notes, except when typing in it
+  // made it stop matching the search: the next keystrokes belong to that note
+  const lastViewRef = useRef({filter, searchQuery});
   useEffect(() => {
-    if (visibleNotes.length === 0) {
-      if (
-        selectedNoteId !== null &&
-        !visibleNotes.some((n) => n.id === selectedNoteId)
-      ) {
-        setSelectedNoteId(null);
-      }
+    const viewChanged =
+      lastViewRef.current.filter !== filter ||
+      lastViewRef.current.searchQuery !== searchQuery;
+    lastViewRef.current = {filter, searchQuery};
+    if (visibleNotes.some((n) => n.id === selectedNoteId)) return;
+    if (
+      !viewChanged &&
+      searchQuery.trim() &&
+      filter.type !== 'trash' &&
+      selectedNote?.trashedAt === null
+    ) {
       return;
     }
-    if (!selectedNoteId || !visibleNotes.some((n) => n.id === selectedNoteId)) {
-      setSelectedNoteId(visibleNotes[0].id);
-    }
-  }, [visibleNotes, selectedNoteId]);
+    setSelectedNoteId(visibleNotes[0]?.id ?? null);
+  }, [visibleNotes, selectedNoteId, selectedNote, filter, searchQuery]);
 
   useEffect(() => {
     setEditorTextStats(null);
@@ -561,11 +600,12 @@ export default function App() {
   const handleTogglePinNote = async (note: Note) => {
     if (note.trashedAt !== null) return;
     const updated: Note = {
-      ...note,
+      ...takePendingDraft(note),
       isPinned: !note.isPinned,
     };
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     await saveNote(updated, vaultKeyRef.current);
+    markSavedIfIdle();
   };
 
   const handleOpenHistory = async () => {
@@ -761,7 +801,7 @@ export default function App() {
       updatedAt: Date.now(),
     };
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
-    scheduleNoteSave(updated);
+    scheduleNoteSave(updated, selectedNote);
   };
 
   const handleContentChange = useCallback(
@@ -776,7 +816,7 @@ export default function App() {
           plainText: htmlToPlainText(nextHtml),
           updatedAt: Date.now(),
         };
-        scheduleNoteSave(updated);
+        scheduleNoteSave(updated, current);
         return prev.map((n) => (n.id === updated.id ? updated : n));
       });
     },
@@ -943,24 +983,26 @@ export default function App() {
       return;
     }
     const updated: Note = {
-      ...note,
+      ...takePendingDraft(note),
       tags: nextTags,
       updatedAt: Date.now(),
     };
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     await saveNote(updated, vaultKeyRef.current);
+    markSavedIfIdle();
   };
 
   const handleRemoveNoteTag = async (note: Note, tag: string) => {
     if (note.trashedAt !== null) return;
     const nextTags = removeTagFromList(note.tags, tag);
     const updated: Note = {
-      ...note,
+      ...takePendingDraft(note),
       tags: nextTags,
       updatedAt: Date.now(),
     };
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     await saveNote(updated, vaultKeyRef.current);
+    markSavedIfIdle();
   };
 
   const handleBulkExportZip = () => {
@@ -1252,6 +1294,7 @@ export default function App() {
     });
     vaultKeyRef.current = res.key;
     setSecurity(res.security);
+    announceVaultChange();
   };
 
   const handleRemovePassphrase = async (currentPassphrase: string) => {
@@ -1264,6 +1307,7 @@ export default function App() {
     });
     vaultKeyRef.current = null;
     setSecurity(nextSecurity);
+    announceVaultChange();
   };
 
   const handleUpdateAutoLock = async (minutes: AutoLockMinutes) => {
@@ -1295,6 +1339,9 @@ export default function App() {
       setNotebooks(merged.notebooks);
       setNotes(merged.notes);
     }
+    // Without this the editor keeps the old text and saves it over the backup
+    setExternalSyncVersion((v) => v + 1);
+    snapshotCacheRef.current.clear();
     setStorageRefreshToken((t) => t + 1);
     setLastSavedAt(Date.now());
   };
@@ -1380,6 +1427,27 @@ export default function App() {
     );
   }
 
+  if (loadFailed) {
+    return (
+      <div
+        role="alert"
+        className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 text-sm"
+      >
+        <p className="max-w-sm">
+          Your notes could not be opened. Nothing was deleted. Close other Local
+          Note windows, then try again.
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-cyan-600 dark:hover:bg-cyan-700 text-white font-medium"
+        >
+          Try Again
+        </button>
+      </div>
+    );
+  }
+
   if (isLocked) {
     return (
       <VaultUnlockScreen
@@ -1391,7 +1459,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="h-dvh flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {!isZenMode && (
         <AppHeader
           sidebarOpen={sidebarOpen}
@@ -1650,7 +1718,7 @@ export default function App() {
 
               <EditorStatusBar
                 stats={editorTextStats ?? wordStats}
-                saving={saveState === 'saving'}
+                saveState={saveState}
                 savedAt={lastSavedAt ?? selectedNote.updatedAt}
                 now={nowTick}
                 vaultEnabled={security.enabled}
@@ -1740,7 +1808,11 @@ export default function App() {
         onAgree={() => void applyUpdate()}
         onCancel={cancelDownload}
         onIgnore={ignoreUpdate}
-        onReloadNow={() => void confirmReloadNow(flushPendingSaves)}
+        onReloadNow={() =>
+          void confirmReloadNow(async () => {
+            await flushPendingSaves();
+          })
+        }
       />
       {updateNotice.visible && (
         <UpdateNotice

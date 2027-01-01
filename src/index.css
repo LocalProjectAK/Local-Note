@@ -229,6 +229,18 @@
   min-width: 72px;
 }
 
+/* In a narrow editor a table scrolls sideways instead of cutting words in two */
+@media (max-width: 1279px) {
+  .bn-editor .ProseMirror table {
+    table-layout: auto;
+  }
+
+  .bn-editor .ProseMirror th,
+  .bn-editor .ProseMirror td {
+    word-break: normal;
+  }
+}
+
 .dark .bn-editor .ProseMirror th,
 .dark .bn-editor .ProseMirror td {
   border-color: #334155;
