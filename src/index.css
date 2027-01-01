@@ -341,6 +341,162 @@
   font-size: 1.05em;
 }
 
+/* Soft pastel text highlights — always crisp dark ink in both Light and Dark Mode */
+.bn-editor .ProseMirror mark {
+  color: #111827 !important;
+  background-color: #fef08a;
+  border-radius: 0.2em;
+  padding: 0.04em 0.14em;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.dark .bn-editor .ProseMirror mark {
+  color: #111827 !important;
+}
+
+/* Internal local NoteLink inline pill */
+.ln-note-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  vertical-align: baseline;
+  margin: 0 0.08rem;
+  padding: 0.06rem 0.42rem;
+  border-radius: 9999px;
+  border: 1px solid #bae6fd;
+  background-color: #f0f9ff;
+  color: #0e7490;
+  font-size: 0.9em;
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ln-note-link:hover {
+  background-color: #e0f2fe;
+  border-color: #7dd3fc;
+}
+
+.dark .ln-note-link {
+  border-color: rgba(34, 211, 238, 0.35);
+  background-color: rgba(8, 145, 178, 0.18);
+  color: #67e8f9;
+}
+
+.dark .ln-note-link:hover {
+  background-color: rgba(8, 145, 178, 0.3);
+  border-color: rgba(103, 232, 249, 0.55);
+}
+
+.ln-note-link.ln-note-link-missing {
+  border-style: dashed;
+  border-color: #cbd5e1;
+  background-color: #f1f5f9;
+  color: #64748b;
+}
+
+.dark .ln-note-link.ln-note-link-missing {
+  border-color: #475569;
+  background-color: rgba(51, 65, 85, 0.45);
+  color: #94a3b8;
+}
+
+.ln-note-link.ln-note-link-selected {
+  box-shadow: 0 0 0 2px rgba(8, 145, 178, 0.45);
+}
+
+/* Strikethrough clarity in Light & Dark modes */
+.bn-editor .ProseMirror s {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  color: #64748b;
+}
+
+.dark .bn-editor .ProseMirror s {
+  color: #94a3b8;
+}
+
+/* Collapsible <details>/<summary> section block */
+.bn-editor .ProseMirror .ln-details {
+  position: relative;
+  margin: 0.9rem 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.625rem;
+  background: #f8fafc;
+  padding: 0.5rem 0.75rem 0.5rem 2.15rem;
+}
+
+.dark .bn-editor .ProseMirror .ln-details {
+  border-color: #1e293b;
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.bn-editor .ProseMirror .ln-details-toggle {
+  position: absolute;
+  left: 0.45rem;
+  top: 0.52rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 0.375rem;
+  color: #64748b;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.bn-editor .ProseMirror .ln-details-toggle:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.dark .bn-editor .ProseMirror .ln-details-toggle {
+  color: #94a3b8;
+}
+
+.dark .bn-editor .ProseMirror .ln-details-toggle:hover {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+.bn-editor .ProseMirror .ln-details-inner {
+  min-width: 0;
+}
+
+.bn-editor .ProseMirror .ln-details-summary {
+  font-weight: 600;
+  line-height: 1.5;
+  color: #0f172a;
+  cursor: text;
+  padding: 0.08rem 0;
+  list-style: none;
+}
+
+.dark .bn-editor .ProseMirror .ln-details-summary {
+  color: #f1f5f9;
+}
+
+.bn-editor .ProseMirror .ln-details-content {
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.dark .bn-editor .ProseMirror .ln-details-content {
+  border-top-color: #1e293b;
+}
+
+.bn-editor .ProseMirror .ln-details[data-open="false"] .ln-details-content {
+  display: none;
+}
+
 /* Print / Save PDF stylesheet */
 @media print {
   @page {
@@ -369,6 +525,21 @@
   .bn-editor .ProseMirror {
     min-height: 0 !important;
     color: #0f172a !important;
+  }
+
+  .bn-editor .ProseMirror .ln-details-toggle {
+    display: none !important;
+  }
+
+  .bn-editor .ProseMirror .ln-details {
+    padding-left: 0.75rem !important;
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  .bn-editor .ProseMirror .ln-details[data-open="false"] .ln-details-content,
+  .bn-editor .ProseMirror details > :not(summary) {
+    display: block !important;
   }
 
   .bn-editor .ProseMirror th,

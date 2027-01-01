@@ -5,7 +5,7 @@ import {
   useEditor,
 } from '@tiptap/react';
 import {BubbleMenu} from '@tiptap/react/menus';
-import {NodeSelection} from '@tiptap/pm/state';
+import {NodeSelection, TextSelection} from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Image, {type ImageOptions} from '@tiptap/extension-image';
 import Subscript from '@tiptap/extension-subscript';
@@ -13,6 +13,7 @@ import Superscript from '@tiptap/extension-superscript';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import {Table, TableCell, TableHeader, TableRow} from '@tiptap/extension-table';
+import Highlight from '@tiptap/extension-highlight';
 import Placeholder from '@tiptap/extension-placeholder';
 import {
   BarChart3,
@@ -20,12 +21,15 @@ import {
   Calendar as CalendarIcon,
   CheckSquare,
   ChevronDown,
+  ChevronRightSquare,
   Code,
   Heading1,
   Heading2,
   Heading3,
+  Highlighter,
   ImagePlus,
   Italic,
+  Link2,
   List,
   ListOrdered,
   Minus,
@@ -33,8 +37,10 @@ import {
   Quote,
   Redo2,
   RemoveFormatting,
+  Ruler,
   Search,
   Sigma,
+  Strikethrough,
   Subscript as SubscriptIcon,
   Superscript as SuperscriptIcon,
   Table as TableIcon,
@@ -43,7 +49,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import type {StoredImage} from '../types/notebook';
+import type {Notebook, StoredImage} from '../types/notebook';
 import type {CalendarInsertMode} from '../utils/calendarUtils';
 import {
   renderChartSpecToPngPayload,
@@ -76,11 +82,26 @@ import {
   type EditorFontSize,
   type OutlineHeading,
 } from '../utils/convenienceUtils';
+import {
+  DetailsBlock,
+  DetailsContent,
+  DetailsSummary,
+} from '../utils/collapsibleSectionExtension';
+import {
+  NoteLink,
+  type NoteLinkTargetInfo,
+} from '../utils/noteLinkExtension';
+import {HIGHLIGHT_SWATCHES} from '../utils/unitConverterUtils';
 import {CalendarPopover} from './CalendarPopover';
 import {ChartBuilderModal} from './ChartBuilderModal';
 import {EquationBuilderModal} from './EquationBuilderModal';
 import {FindReplaceBar} from './FindReplaceBar';
 import {LocalImageNodeView} from './LocalImageNodeView';
+import {
+  NoteLinkPicker,
+  type LinkableNoteOption,
+} from './NoteLinkPicker';
+import {UnitConverterModal} from './UnitConverterModal';
 
 const ChemSubscript = Subscript.extend({
   excludes: 'superscript',
@@ -188,6 +209,11 @@ interface RichTextEditorProps {
   onDebouncedTextStats?: (stats: {words: number; chars: number}) => void;
   onOutlineChange?: (headings: OutlineHeading[]) => void;
   scrollToHeadingRequest?: {id: number; pos: number} | null;
+  linkableNotes?: LinkableNoteOption[];
+  notebooksById?: Map<string, Notebook>;
+  getNoteLinkInfo?: (noteId: string) => NoteLinkTargetInfo | null;
+  onOpenNoteLink?: (noteId: string) => void;
+  onNotify?: (message: string) => void;
 }
 
 export function RichTextEditor({
@@ -212,10 +238,19 @@ export function RichTextEditor({
   onDebouncedTextStats,
   onOutlineChange,
   scrollToHeadingRequest = null,
+  linkableNotes = [],
+  notebooksById,
+  getNoteLinkInfo,
+  onOpenNoteLink,
+  onNotify,
 }: RichTextEditorProps) {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [tableMenuOpen, setTableMenuOpen] = useState(false);
   const [rowsColsMenuOpen, setRowsColsMenuOpen] = useState(false);
+  const [highlightMenuOpen, setHighlightMenuOpen] = useState(false);
+  const [bubbleHighlightOpen, setBubbleHighlightOpen] = useState(false);
+  const [noteLinkPickerOpen, setNoteLinkPickerOpen] = useState(false);
+  const [unitConverterOpen, setUnitConverterOpen] = useState(false);
   const [chartModalOpen, setChartModalOpen] = useState(false);
   const [editingChart, setEditingChart] = useState<{
     pos: number;
@@ -266,11 +301,17 @@ export function RichTextEditor({
     setEditingEquation(payload);
     setEquationModalOpen(true);
   };
+  const onOpenNoteLinkRef = useRef(onOpenNoteLink);
+  onOpenNoteLinkRef.current = onOpenNoteLink;
+  const getNoteLinkInfoRef = useRef(getNoteLinkInfo);
+  getNoteLinkInfoRef.current = getNoteLinkInfo;
+  const emptyNotebooksMapRef = useRef(new Map<string, Notebook>());
   const savedSelectionRef = useRef<{from: number; to: number} | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const tableMenuRef = useRef<HTMLDivElement>(null);
   const rowsColsMenuRef = useRef<HTMLDivElement>(null);
+  const highlightMenuRef = useRef<HTMLDivElement>(null);
 
   const shouldShowBubbleMenu = useCallback(
     ({
@@ -299,7 +340,7 @@ export function RichTextEditor({
       const {selection} = state;
       if (selection.empty || from === to) return false;
       if (selection instanceof NodeSelection) return false;
-      if (ed.isActive('mathEquation')) return false;
+      if (ed.isActive('mathEquation') || ed.isActive('noteLink')) return false;
       if (state.doc.textBetween(from, to, '').trim().length === 0) {
         return false;
       }
@@ -307,7 +348,8 @@ export function RichTextEditor({
       state.doc.nodesBetween(from, to, (node) => {
         if (
           node.type.name === 'image' ||
-          node.type.name === 'mathEquation'
+          node.type.name === 'mathEquation' ||
+          node.type.name === 'noteLink'
         ) {
           return false;
         }
@@ -332,6 +374,7 @@ export function RichTextEditor({
       }),
       ChemSubscript,
       ChemSuperscript,
+      Highlight.configure({multicolor: true}),
       TaskList,
       TaskItem.configure({nested: true}),
       Table.configure({
@@ -351,6 +394,15 @@ export function RichTextEditor({
         onEditEquation: (payload: MathEquationEditPayload) =>
           openEditEquationRef.current(payload),
       }),
+      NoteLink.configure({
+        onOpenNoteLink: (targetId: string) =>
+          onOpenNoteLinkRef.current?.(targetId),
+        getNoteInfo: (targetId: string) =>
+          getNoteLinkInfoRef.current?.(targetId) ?? null,
+      }),
+      DetailsBlock,
+      DetailsSummary,
+      DetailsContent,
       FindReplaceExtension,
       Placeholder.configure({
         placeholder:
@@ -390,6 +442,7 @@ export function RichTextEditor({
       scheduleEditorMetaEmitRef.current?.();
     },
     onSelectionUpdate() {
+      setBubbleHighlightOpen(false);
       forceToolbarUpdate((v) => v + 1);
     },
     onTransaction() {
@@ -443,6 +496,10 @@ export function RichTextEditor({
         setCalendarOpen(false);
         setTableMenuOpen(false);
         setRowsColsMenuOpen(false);
+        setHighlightMenuOpen(false);
+        setBubbleHighlightOpen(false);
+        setNoteLinkPickerOpen(false);
+        setUnitConverterOpen(false);
         setChartModalOpen(false);
         setEditingChart(null);
         setEquationModalOpen(false);
@@ -609,7 +666,7 @@ export function RichTextEditor({
   const inTable = editor ? editor.isActive('table') : false;
 
   useEffect(() => {
-    if (!tableMenuOpen && !rowsColsMenuOpen) return;
+    if (!tableMenuOpen && !rowsColsMenuOpen && !highlightMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -626,6 +683,13 @@ export function RichTextEditor({
       ) {
         setRowsColsMenuOpen(false);
       }
+      if (
+        highlightMenuOpen &&
+        highlightMenuRef.current &&
+        !highlightMenuRef.current.contains(target)
+      ) {
+        setHighlightMenuOpen(false);
+      }
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -633,6 +697,7 @@ export function RichTextEditor({
         e.stopPropagation();
         setTableMenuOpen(false);
         setRowsColsMenuOpen(false);
+        setHighlightMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -641,7 +706,7 @@ export function RichTextEditor({
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleEsc);
     };
-  }, [tableMenuOpen, rowsColsMenuOpen]);
+  }, [tableMenuOpen, rowsColsMenuOpen, highlightMenuOpen]);
 
   useEffect(() => {
     if (!inTable && rowsColsMenuOpen) {
@@ -653,6 +718,10 @@ export function RichTextEditor({
     if (readOnly) {
       setTableMenuOpen(false);
       setRowsColsMenuOpen(false);
+      setHighlightMenuOpen(false);
+      setBubbleHighlightOpen(false);
+      setNoteLinkPickerOpen(false);
+      setUnitConverterOpen(false);
     }
   }, [readOnly]);
 
@@ -691,6 +760,46 @@ export function RichTextEditor({
       savedSelectionRef.current = {from: nextPos, to: nextPos};
     }
     onUseSymbol(char);
+  };
+
+  const handleInsertTextAtSavedSelection = (text: string) => {
+    const saved = savedSelectionRef.current;
+    savedSelectionRef.current = null;
+    const docMax = editor.state.doc.content.size;
+    if (saved) {
+      const from = Math.max(0, Math.min(saved.from, docMax));
+      const to = Math.max(from, Math.min(saved.to, docMax));
+      editor
+        .chain()
+        .focus()
+        .setTextSelection({from, to})
+        .insertContent(text)
+        .run();
+      return;
+    }
+    editor.chain().focus().insertContent(text).run();
+  };
+
+  const handleInsertNoteLink = (target: {id: string; title: string}) => {
+    setNoteLinkPickerOpen(false);
+    const saved = savedSelectionRef.current;
+    savedSelectionRef.current = null;
+    const docMax = editor.state.doc.content.size;
+    const chain = editor.chain().focus();
+    if (saved) {
+      const from = Math.max(0, Math.min(saved.from, docMax));
+      const to = Math.max(from, Math.min(saved.to, docMax));
+      chain.setTextSelection({from, to});
+    }
+    chain
+      .insertContent([
+        {
+          type: 'noteLink',
+          attrs: {noteId: target.id, label: target.title},
+        },
+        {type: 'text', text: ' '},
+      ])
+      .run();
   };
 
   const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -963,6 +1072,95 @@ export function RichTextEditor({
               </button>
               <button
                 type="button"
+                onClick={() => editor.chain().focus().toggleStrike().run()}
+                className={btnClass(editor.isActive('strike'))}
+                title="Strikethrough (Ctrl+Shift+S)"
+                aria-label="Strikethrough"
+                aria-pressed={editor.isActive('strike')}
+                data-testid="toolbar-strike-btn"
+              >
+                <Strikethrough className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <div ref={highlightMenuRef} className="relative">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setCalendarOpen(false);
+                    setTableMenuOpen(false);
+                    setRowsColsMenuOpen(false);
+                    setNoteLinkPickerOpen(false);
+                    setHighlightMenuOpen((o) => !o);
+                  }}
+                  className={btnClass(
+                    editor.isActive('highlight') || highlightMenuOpen,
+                  )}
+                  title="Text Highlighter"
+                  aria-label="Text Highlighter"
+                  aria-expanded={highlightMenuOpen}
+                  data-testid="toolbar-highlight-btn"
+                >
+                  <Highlighter className="w-4 h-4" aria-hidden="true" />
+                </button>
+                {highlightMenuOpen && (
+                  <div
+                    role="group"
+                    aria-label="Highlight colors"
+                    data-testid="highlight-popover"
+                    className="absolute left-0 top-full z-40 mt-1.5 inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg px-2 py-1.5"
+                  >
+                    {HIGHLIGHT_SWATCHES.map((swatch) => {
+                      const active = editor.isActive('highlight', {
+                        color: swatch.color,
+                      });
+                      return (
+                        <button
+                          key={swatch.id}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            editor
+                              .chain()
+                              .focus()
+                              .setHighlight({color: swatch.color})
+                              .run();
+                            setHighlightMenuOpen(false);
+                          }}
+                          title={swatch.label}
+                          aria-label={swatch.label}
+                          aria-pressed={active}
+                          style={{backgroundColor: swatch.color}}
+                          className={`w-5 h-5 rounded-full border transition-transform hover:scale-110 ${
+                            active
+                              ? 'border-slate-900 ring-2 ring-cyan-600/50'
+                              : 'border-slate-300 dark:border-slate-600'
+                          }`}
+                        />
+                      );
+                    })}
+                    <span
+                      aria-hidden="true"
+                      className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().unsetHighlight().run();
+                        setHighlightMenuOpen(false);
+                      }}
+                      title="Remove highlight"
+                      aria-label="Remove highlight"
+                      data-testid="remove-highlight-btn"
+                      className="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
                 onClick={() => editor.chain().focus().toggleCode().run()}
                 className={btnClass(editor.isActive('code'))}
                 title="Monospace / Inline Code"
@@ -1054,6 +1252,63 @@ export function RichTextEditor({
                 aria-pressed={editor.isActive('blockquote')}
               >
                 <Quote className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const placeholderTitle = 'Section title...';
+                  const insertAt = editor.state.selection.from;
+                  editor
+                    .chain()
+                    .focus()
+                    .insertContent({
+                      type: 'detailsBlock',
+                      attrs: {open: true},
+                      content: [
+                        {
+                          type: 'detailsSummary',
+                          content: [{type: 'text', text: placeholderTitle}],
+                        },
+                        {
+                          type: 'detailsContent',
+                          content: [{type: 'paragraph'}],
+                        },
+                      ],
+                    })
+                    .command(({tr, dispatch}) => {
+                      // Select the placeholder title inside the newly inserted detailsSummary
+                      let foundRange: {from: number; to: number} | undefined;
+                      tr.doc.descendants((node, pos) => {
+                        if (
+                          node.type.name === 'detailsSummary' &&
+                          node.textContent === placeholderTitle &&
+                          pos >= Math.max(0, insertAt - 2)
+                        ) {
+                          foundRange = {
+                            from: pos + 1,
+                            to: pos + 1 + placeholderTitle.length,
+                          };
+                          return false;
+                        }
+                        return true;
+                      });
+                      const targetRange = foundRange as {from: number; to: number} | undefined;
+                      if (targetRange && dispatch) {
+                        const docMax = tr.doc.content.size;
+                        const from = Math.min(targetRange.from, docMax);
+                        const to = Math.min(targetRange.to, docMax);
+                        tr.setSelection(TextSelection.create(tr.doc, from, to));
+                      }
+                      return true;
+                    })
+                    .run();
+                }}
+                className={btnClass(editor.isActive('detailsBlock'))}
+                title="Insert collapsible section"
+                aria-label="Insert collapsible section"
+                data-testid="toolbar-section-btn"
+              >
+                <ChevronRightSquare className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1255,6 +1510,8 @@ export function RichTextEditor({
                 <button
                   type="button"
                   onClick={() => {
+                    setHighlightMenuOpen(false);
+                    setNoteLinkPickerOpen(false);
                     setCalendarOpen((o) => !o);
                   }}
                   className={btnClass(calendarOpen)}
@@ -1271,6 +1528,75 @@ export function RichTextEditor({
                   onClose={() => setCalendarOpen(false)}
                 />
               </div>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    savedSelectionRef.current = {
+                      from: editor.state.selection.from,
+                      to: editor.state.selection.to,
+                    };
+                  }}
+                  onClick={() => {
+                    savedSelectionRef.current = {
+                      from: editor.state.selection.from,
+                      to: editor.state.selection.to,
+                    };
+                    setCalendarOpen(false);
+                    setTableMenuOpen(false);
+                    setRowsColsMenuOpen(false);
+                    setHighlightMenuOpen(false);
+                    setNoteLinkPickerOpen((o) => !o);
+                  }}
+                  className={btnClass(noteLinkPickerOpen)}
+                  title="Link to another local note"
+                  aria-label="Link Note"
+                  aria-expanded={noteLinkPickerOpen}
+                  data-testid="toolbar-note-link-btn"
+                >
+                  <Link2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <NoteLinkPicker
+                  open={noteLinkPickerOpen}
+                  notes={linkableNotes}
+                  notebooksById={notebooksById ?? emptyNotebooksMapRef.current}
+                  currentNoteId={noteId}
+                  onSelectNote={handleInsertNoteLink}
+                  onClose={() => setNoteLinkPickerOpen(false)}
+                />
+              </div>
+
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  savedSelectionRef.current = {
+                    from: editor.state.selection.from,
+                    to: editor.state.selection.to,
+                  };
+                }}
+                onClick={() => {
+                  savedSelectionRef.current = {
+                    from: editor.state.selection.from,
+                    to: editor.state.selection.to,
+                  };
+                  setCalendarOpen(false);
+                  setTableMenuOpen(false);
+                  setRowsColsMenuOpen(false);
+                  setHighlightMenuOpen(false);
+                  setNoteLinkPickerOpen(false);
+                  setUnitConverterOpen(true);
+                }}
+                className={btnClass(unitConverterOpen)}
+                title="Offline Unit Converter (Temp, Mass, Volume, Length)"
+                aria-label="Units"
+                data-testid="toolbar-units-btn"
+              >
+                <Ruler className="w-4 h-4 mr-1" aria-hidden="true" />
+                <span>Units</span>
+              </button>
             </div>
 
             {/* Clear Formatting, Find & Undo / Redo */}
@@ -1457,6 +1783,69 @@ export function RichTextEditor({
                       >
                         U
                       </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          editor.chain().focus().toggleStrike().run()
+                        }
+                        className={`${bubbleBtn(editor.isActive('strike'))} line-through`}
+                        title="Strikethrough (Ctrl+Shift+S)"
+                        aria-label="Selection Strikethrough"
+                        aria-pressed={editor.isActive('strike')}
+                        data-testid="bubble-strike-btn"
+                      >
+                        S
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setBubbleHighlightOpen((o) => !o)}
+                        className={bubbleBtn(
+                          editor.isActive('highlight') || bubbleHighlightOpen,
+                        )}
+                        title="Highlight text"
+                        aria-label="Selection Highlight"
+                        aria-expanded={bubbleHighlightOpen}
+                      >
+                        <Highlighter className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      {bubbleHighlightOpen && (
+                        <div className="inline-flex items-center gap-1 px-1">
+                          {HIGHLIGHT_SWATCHES.map((swatch) => (
+                            <button
+                              key={swatch.id}
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                editor
+                                  .chain()
+                                  .focus()
+                                  .setHighlight({color: swatch.color})
+                                  .run();
+                                setBubbleHighlightOpen(false);
+                              }}
+                              title={swatch.label}
+                              aria-label={`Selection ${swatch.label}`}
+                              style={{backgroundColor: swatch.color}}
+                              className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600 transition-transform hover:scale-110"
+                            />
+                          ))}
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              editor.chain().focus().unsetHighlight().run();
+                              setBubbleHighlightOpen(false);
+                            }}
+                            title="Remove highlight"
+                            aria-label="Selection Remove highlight"
+                            className="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
                       <div
                         aria-hidden="true"
                         className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700"
@@ -1527,6 +1916,12 @@ export function RichTextEditor({
             editor.chain().focus().setTextSelection({from, to}).run();
           }
         }}
+      />
+      <UnitConverterModal
+        open={unitConverterOpen}
+        onInsertResult={handleInsertTextAtSavedSelection}
+        onNotify={(msg) => onNotify?.(msg)}
+        onClose={() => setUnitConverterOpen(false)}
       />
     </div>
   );

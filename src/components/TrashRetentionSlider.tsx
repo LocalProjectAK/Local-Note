@@ -124,10 +124,12 @@ export function TrashRetentionSlider({
         }}
         className="relative h-7 w-full rounded-full bg-slate-200/80 dark:bg-slate-700/80 cursor-pointer select-none overflow-hidden touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600/50"
       >
-        {/* Active gradient pill fill flush at left/right caps */}
+        {/* Active gradient pill fill flush at left/right caps (hidden at 3 days) */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute left-0 top-0 bottom-0 rounded-full bg-gradient-to-r from-indigo-400 via-teal-400 to-amber-400 transition-all duration-200 ease-out ${FILL_WIDTH_CLASSES[activeIndex]}`}
+          className={`pointer-events-none absolute left-0 top-0 bottom-0 rounded-full bg-[linear-gradient(90deg,rgba(226,232,240,0.45)_0%,#7dd3fc_25%,#6ee7b7_50%,#fde68a_76%,#fb923c_100%)] dark:bg-[linear-gradient(90deg,rgba(71,85,105,0.45)_0%,#38bdf8_28%,#34d399_54%,#facc15_78%,#f97316_100%)] transition-all duration-200 ease-out ${FILL_WIDTH_CLASSES[activeIndex]} ${
+            activeIndex === 0 ? 'opacity-0' : 'opacity-100'
+          }`}
         />
 
         {/* Inset stop coordinate track (14px inset so 20px thumb keeps 4px breathing room) */}
@@ -142,16 +144,16 @@ export function TrashRetentionSlider({
               className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-2 rounded-full ${
                 STOP_POS_CLASSES[idx]
               } ${
-                idx <= activeIndex
+                activeIndex > 0 && idx <= activeIndex
                   ? 'bg-white/60'
                   : 'bg-slate-500/50 dark:bg-slate-300/40'
               }`}
             />
           ))}
 
-          {/* Circular white thumb */}
+          {/* Plain circular white thumb (no colored border) */}
           <span
-            className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white shadow-md transition-all duration-200 ease-out ${STOP_POS_CLASSES[activeIndex]}`}
+            className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white shadow-sm transition-all duration-200 ease-out ${STOP_POS_CLASSES[activeIndex]}`}
           />
         </div>
       </div>

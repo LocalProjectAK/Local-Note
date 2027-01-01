@@ -20,7 +20,8 @@ import {
   Minimize2,
   Moon,
   MoreHorizontal,
-  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Pin,
   Plus,
@@ -98,6 +99,7 @@ import {
   unlockVaultWithPassphrase,
 } from './db/storage';
 import {usePWAInstall} from './hooks/usePWAInstall';
+import {computeBacklinks} from './utils/backlinksUtils';
 import {
   buildDuplicateTitle,
   EDITOR_FONT_SIZE_PRESETS,
@@ -168,6 +170,8 @@ function createId(prefix: string): string {
   }
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
+
+const NOTE_DRAG_MIME = 'application/x-local-note-id';
 
 interface ConfirmState {
   open: boolean;
@@ -250,9 +254,26 @@ export default function App() {
   const [recentSymbols, setRecentSymbols] = useState<string[]>([]);
 
   // Navigation & UI state
-  const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
-  );
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    if (window.innerWidth < 768) return false;
+    try {
+      return localStorage.getItem('localNoteSidebarCollapsed') !== 'true';
+    } catch {
+      return true;
+    }
+  });
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('localNoteSidebarCollapsed', String(!next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [mobilePane, setMobilePane] = useState<'list' | 'editor'>('list');
   const [filter, setFilter] = useState<SidebarFilter>({type: 'all'});
   const [sortOrder, setSortOrder] = useState<NoteSortOrder>(loadSortPreference);
@@ -295,6 +316,10 @@ export default function App() {
   );
   const [selectMode, setSelectMode] = useState(false);
   const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
+  const [dragOverNotebookId, setDragOverNotebookId] = useState<string | null>(
+    null,
+  );
+  const draggingNoteRef = useRef<{id: string; notebookId: string} | null>(null);
 
   // Modals & Feature States
   const [notebookModalOpen, setNotebookModalOpen] = useState(false);
@@ -1230,16 +1255,30 @@ export default function App() {
   const handleMoveNoteNotebook = async (
     nextNotebookId: string,
     notify = false,
+    noteOverride?: Note,
   ) => {
-    if (!selectedNote || selectedNote.notebookId === nextNotebookId) return;
+    const target = noteOverride ?? selectedNote;
+    if (!target || target.trashedAt !== null || target.notebookId === nextNotebookId) {
+      return;
+    }
+    const existingTimer = saveTimersRef.current.get(target.id);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      saveTimersRef.current.delete(target.id);
+    }
+    const latestDraft = pendingNotesRef.current.get(target.id) ?? target;
+    pendingNotesRef.current.delete(target.id);
     const now = Date.now();
     const updated: Note = {
-      ...selectedNote,
+      ...latestDraft,
       notebookId: nextNotebookId,
       updatedAt: now,
     };
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     await saveNote(updated, vaultKeyRef.current);
+    if (pendingNotesRef.current.size === 0) {
+      setSaveState('saved');
+    }
     setLastSavedAt(now);
     if (notify) {
       const targetName =
@@ -1247,6 +1286,67 @@ export default function App() {
       showActionToast(`Moved to ${targetName}`);
     }
   };
+
+  const backlinks = useMemo(
+    () => computeBacklinks(notes, selectedNoteId),
+    [notes, selectedNoteId],
+  );
+
+  const linkableNotes = useMemo(
+    () =>
+      notes
+        .filter((n) => n.trashedAt === null)
+        .map((n) => ({
+          id: n.id,
+          title: n.title,
+          notebookId: n.notebookId,
+        })),
+    [notes],
+  );
+
+  const getNoteLinkInfo = useCallback(
+    (targetId: string) => {
+      const found = notes.find((n) => n.id === targetId);
+      if (!found) {
+        return {title: '', exists: false, trashed: false};
+      }
+      return {
+        title: found.title.trim() || 'Untitled Note',
+        exists: true,
+        trashed: found.trashedAt !== null,
+      };
+    },
+    [notes],
+  );
+
+  const handleOpenNoteLink = useCallback(
+    (targetId: string) => {
+      const target = notes.find((n) => n.id === targetId);
+      if (!target || target.trashedAt !== null) {
+        showActionToast('Linked note is in Trash or no longer exists.');
+        return;
+      }
+      if (filter.type === 'trash') {
+        setFilter({type: 'notebook', notebookId: target.notebookId});
+      } else if (
+        filter.type === 'notebook' &&
+        filter.notebookId !== target.notebookId
+      ) {
+        setFilter({type: 'notebook', notebookId: target.notebookId});
+      } else if (
+        filter.type === 'tag' &&
+        !normalizeTags(target.tags).includes(filter.tag)
+      ) {
+        setFilter({type: 'all'});
+      }
+      if (searchQuery.trim()) {
+        setSearchQuery('');
+      }
+      setSelectedNoteId(target.id);
+      setMobilePane('editor');
+    },
+    [notes, filter, searchQuery, showActionToast],
+  );
 
   const handleDuplicateNote = async (source: Note) => {
     if (source.trashedAt !== null) return;
@@ -1992,16 +2092,26 @@ export default function App() {
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
+              onClick={toggleSidebar}
               aria-label={
                 sidebarOpen
-                  ? 'Hide notebooks sidebar'
-                  : 'Show notebooks sidebar'
+                  ? 'Collapse notebooks sidebar'
+                  : 'Expand notebooks sidebar'
+              }
+              title={
+                sidebarOpen
+                  ? 'Collapse notebooks sidebar'
+                  : 'Expand notebooks sidebar'
               }
               aria-expanded={sidebarOpen}
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              data-testid="sidebar-toggle-btn"
+              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
             >
-              <PanelLeft className="w-4 h-4" />
+              {sidebarOpen ? (
+                <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+              )}
             </button>
 
             <div className="flex items-center gap-2 min-w-0">
@@ -2256,16 +2366,59 @@ export default function App() {
                   {notebooks.map((nb) => {
                     const isSelected =
                       filter.type === 'notebook' && filter.notebookId === nb.id;
+                    const isDropTarget = dragOverNotebookId === nb.id;
                     const colorMeta = getNotebookColorMeta(nb.color);
                     const count = notebookNoteCounts.get(nb.id) ?? 0;
 
                     return (
                       <div
                         key={nb.id}
-                        className={`group flex items-center gap-1 rounded-lg pr-1 transition-colors ${
-                          isSelected
-                            ? 'bg-white dark:bg-slate-800 shadow-xs border border-slate-200/80 dark:border-slate-700'
-                            : 'hover:bg-white/70 dark:hover:bg-slate-800/60'
+                        data-testid={`sidebar-notebook-${nb.id}`}
+                        onDragOver={(e) => {
+                          if (!Array.from(e.dataTransfer.types).includes(NOTE_DRAG_MIME)) {
+                            return;
+                          }
+                          if (draggingNoteRef.current?.notebookId === nb.id) {
+                            return;
+                          }
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverNotebookId !== nb.id) {
+                            setDragOverNotebookId(nb.id);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          if (
+                            !e.currentTarget.contains(
+                              e.relatedTarget as Node | null,
+                            )
+                          ) {
+                            setDragOverNotebookId((curr) =>
+                              curr === nb.id ? null : curr,
+                            );
+                          }
+                        }}
+                        onDrop={(e) => {
+                          const droppedId =
+                            e.dataTransfer.getData(NOTE_DRAG_MIME);
+                          if (!droppedId) return;
+                          e.preventDefault();
+                          setDragOverNotebookId(null);
+                          draggingNoteRef.current = null;
+                          const droppedNote = notes.find(
+                            (n) => n.id === droppedId && n.trashedAt === null,
+                          );
+                          if (!droppedNote || droppedNote.notebookId === nb.id) {
+                            return;
+                          }
+                          void handleMoveNoteNotebook(nb.id, true, droppedNote);
+                        }}
+                        className={`group flex items-center gap-1 rounded-lg pr-1 transition-all ${
+                          isDropTarget
+                            ? 'bg-cyan-50 dark:bg-cyan-950/55 ring-2 ring-cyan-500/80'
+                            : isSelected
+                              ? 'bg-white dark:bg-slate-800 shadow-xs border border-slate-200/80 dark:border-slate-700'
+                              : 'hover:bg-white/70 dark:hover:bg-slate-800/60'
                         }`}
                       >
                         <button
@@ -2563,7 +2716,25 @@ export default function App() {
                     <div
                       key={note.id}
                       data-testid={`note-card-${note.id}`}
+                      draggable={note.trashedAt === null && !selectMode}
+                      onDragStart={(e) => {
+                        if (note.trashedAt !== null || selectMode) return;
+                        e.dataTransfer.setData(NOTE_DRAG_MIME, note.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        draggingNoteRef.current = {
+                          id: note.id,
+                          notebookId: note.notebookId,
+                        };
+                      }}
+                      onDragEnd={() => {
+                        draggingNoteRef.current = null;
+                        setDragOverNotebookId(null);
+                      }}
                       className={`group relative flex items-stretch transition-colors ${
+                        note.trashedAt === null && !selectMode
+                          ? 'cursor-grab active:cursor-grabbing'
+                          : ''
+                      } ${
                         isBulkChecked
                           ? 'bg-cyan-50/90 dark:bg-cyan-950/45'
                           : isSelected
@@ -3135,11 +3306,19 @@ export default function App() {
                   onDebouncedTextStats={setEditorTextStats}
                   onOutlineChange={setOutlineHeadings}
                   scrollToHeadingRequest={scrollToHeadingRequest}
+                  linkableNotes={linkableNotes}
+                  notebooksById={notebooksById}
+                  getNoteLinkInfo={getNoteLinkInfo}
+                  onOpenNoteLink={handleOpenNoteLink}
+                  onNotify={showActionToast}
                 />
                 {!isZenMode && outlineOpen && (
                   <NoteOutlinePanel
                     headings={outlineHeadings}
+                    backlinks={backlinks}
+                    notebooksById={notebooksById}
                     onSelectHeading={handleSelectOutlineHeading}
+                    onSelectBacklink={handleOpenNoteLink}
                     onClose={() => setOutlineOpen(false)}
                   />
                 )}
