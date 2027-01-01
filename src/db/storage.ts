@@ -196,6 +196,44 @@ async function decodeRecord<T>(
   return decryptJson<T>(vaultKey, record.iv, record.ciphertext);
 }
 
+export async function readLibrary(
+  vaultKey: CryptoKey | null,
+): Promise<{notebooks: Notebook[]; notes: Note[]}> {
+  const db = await getDB();
+  const notebookRecords = await db.getAll('notebooks');
+  const noteRecords = await db.getAll('notes');
+  return {
+    notebooks: await Promise.all(
+      notebookRecords.map((rec) => decodeRecord(rec, vaultKey)),
+    ),
+    notes: await Promise.all(
+      noteRecords.map((rec) => decodeRecord(rec, vaultKey)),
+    ),
+  };
+}
+
+/** True if the database no longer holds these versions. Works without the key. */
+export async function isLibraryStale(
+  notebooks: Notebook[],
+  notes: Note[],
+): Promise<boolean> {
+  const db = await getDB();
+  const differs = (
+    records: Array<StoredRecord<unknown>>,
+    items: Array<{id: string; updatedAt: number}>,
+  ) => {
+    const versions = new Map(items.map((item) => [item.id, item.updatedAt]));
+    return (
+      records.length !== items.length ||
+      records.some((rec) => versions.get(rec.id) !== rec.updatedAt)
+    );
+  };
+  return (
+    differs(await db.getAll('notebooks'), notebooks) ||
+    differs(await db.getAll('notes'), notes)
+  );
+}
+
 export async function initializeAndLoadUnencrypted(): Promise<{
   locked: boolean;
   security: SecurityMeta;
@@ -256,12 +294,7 @@ export async function initializeAndLoadUnencrypted(): Promise<{
     };
   }
 
-  const notebooks = await Promise.all(
-    existingNotebooks.map((rec) => decodeRecord(rec, null)),
-  );
-  const notes = await Promise.all(
-    existingNotes.map((rec) => decodeRecord(rec, null)),
-  );
+  const {notebooks, notes} = await readLibrary(null);
 
   return {
     locked: false,
@@ -279,7 +312,6 @@ export async function unlockVaultWithPassphrase(passphrase: string): Promise<{
   notes: Note[];
   security: SecurityMeta;
 }> {
-  const db = await getDB();
   const security = await getSecurityMeta();
   if (!security.enabled || !security.salt) {
     throw new Error('Vault lock is not enabled.');
@@ -296,15 +328,7 @@ export async function unlockVaultWithPassphrase(passphrase: string): Promise<{
     throw new Error('Incorrect passphrase or PIN. Please try again.');
   }
 
-  const nbRecords = await db.getAll('notebooks');
-  const noteRecords = await db.getAll('notes');
-
-  const notebooks = await Promise.all(
-    nbRecords.map((rec) => decodeRecord(rec, key)),
-  );
-  const notes = await Promise.all(
-    noteRecords.map((rec) => decodeRecord(rec, key)),
-  );
+  const {notebooks, notes} = await readLibrary(key);
 
   return {key, notebooks, notes, security};
 }
@@ -578,20 +602,27 @@ export async function replaceAllData(
     ['notebooks', 'notes', 'images', 'snapshots', 'meta'],
     'readwrite',
   );
-  await tx.objectStore('notebooks').clear();
-  for (const nb of encodedNotebooks) {
-    await tx.objectStore('notebooks').put(nb);
+  tx.done.catch(() => undefined);
+  try {
+    await tx.objectStore('notebooks').clear();
+    for (const nb of encodedNotebooks) {
+      await tx.objectStore('notebooks').put(nb);
+    }
+    await tx.objectStore('notes').clear();
+    for (const n of encodedNotes) {
+      await tx.objectStore('notes').put(n);
+    }
+    await tx.objectStore('images').clear();
+    for (const img of encodedImages) {
+      await tx.objectStore('images').put(img);
+    }
+    await tx.objectStore('snapshots').clear();
+    await tx.objectStore('meta').put({key: 'initialized', value: true});
+  } catch (err) {
+    // A damaged backup must not leave the old notes already cleared
+    tx.abort();
+    throw err;
   }
-  await tx.objectStore('notes').clear();
-  for (const n of encodedNotes) {
-    await tx.objectStore('notes').put(n);
-  }
-  await tx.objectStore('images').clear();
-  for (const img of encodedImages) {
-    await tx.objectStore('images').put(img);
-  }
-  await tx.objectStore('snapshots').clear();
-  await tx.objectStore('meta').put({key: 'initialized', value: true});
   await tx.done;
 }
 
