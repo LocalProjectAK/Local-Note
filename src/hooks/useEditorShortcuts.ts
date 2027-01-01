@@ -24,7 +24,9 @@ export function useEditorShortcuts({
       const key = e.key.toLowerCase();
 
       if ((e.ctrlKey || e.metaKey) && (key === 'f' || key === 'h')) {
-        if (!hasNote) return;
+        // Ctrl+Shift+H is the editor's highlight shortcut
+        if (!hasNote || (key === 'h' && e.shiftKey)) return;
+        if (document.querySelector('[aria-modal="true"]')) return;
         e.preventDefault();
         if (key === 'f' && e.shiftKey) {
           setIsZenMode((prev) => !prev);

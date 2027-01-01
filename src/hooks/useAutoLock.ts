@@ -6,6 +6,7 @@ const ACTIVITY_EVENTS = [
   'keydown',
   'touchstart',
   'scroll',
+  'visibilitychange',
 ] as const;
 
 /** Calls `onLock` after `minutes` without user activity. */
@@ -18,20 +19,25 @@ export function useAutoLock(
     if (!active || minutes <= 0) return;
     const timeoutMs = minutes * 60 * 1000;
     let timer: ReturnType<typeof setTimeout>;
+    let lastActivity = Date.now();
 
     const resetTimer = () => {
       clearTimeout(timer);
+      // Timers stop while the computer sleeps, so the time may already be up
+      if (Date.now() - lastActivity >= timeoutMs) void onLock();
+      lastActivity = Date.now();
       timer = setTimeout(() => void onLock(), timeoutMs);
     };
 
     resetTimer();
     for (const ev of ACTIVITY_EVENTS) {
-      window.addEventListener(ev, resetTimer, {passive: true});
+      // Scrolling inside a panel does not bubble, hence capture
+      window.addEventListener(ev, resetTimer, {passive: true, capture: true});
     }
     return () => {
       clearTimeout(timer);
       for (const ev of ACTIVITY_EVENTS) {
-        window.removeEventListener(ev, resetTimer);
+        window.removeEventListener(ev, resetTimer, {capture: true});
       }
     };
   }, [active, minutes, onLock]);
