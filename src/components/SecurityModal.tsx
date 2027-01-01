@@ -152,7 +152,6 @@ export function SecurityModal({
           </button>
         </div>
 
-        {/* Status summary */}
         <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5 mb-4 flex items-center justify-between gap-3">
           <div>
             <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -160,8 +159,8 @@ export function SecurityModal({
             </div>
             <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
               {security.enabled
-                ? 'Enabled — PBKDF2 (310,000 rounds) + AES-GCM'
-                : 'Off — Notes saved unencrypted in browser IndexedDB'}
+                ? 'On: PBKDF2 (310,000 rounds) + AES-GCM'
+                : 'Off: notes are stored unencrypted in this browser'}
             </div>
           </div>
           {security.enabled && (
@@ -179,16 +178,15 @@ export function SecurityModal({
           )}
         </div>
 
-        {/* Honest No-Recovery Notice */}
         <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 mb-4 flex items-start gap-2.5">
           <AlertTriangle
             className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
             aria-hidden="true"
           />
           <div className="text-xs leading-relaxed text-amber-900 dark:text-amber-200">
-            <strong>Important:</strong> Local Note runs 100% offline with no cloud
-            server. Your passphrase or PIN is never stored anywhere—if forgotten,
-            locked notes <strong>cannot be recovered</strong>. Please save
+            <strong>Important:</strong> your passphrase or PIN is not stored
+            anywhere. If you forget it, locked notes{' '}
+            <strong>cannot be recovered</strong>. Please save
             encrypted{' '}
             <button
               type="button"

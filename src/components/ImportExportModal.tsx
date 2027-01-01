@@ -52,11 +52,6 @@ import {PrintPreviewPanel} from './PrintPreviewPanel';
 export type ImportExportTab = 'import' | 'export';
 export type ExportScope = 'note' | 'notebook';
 
-export interface ImportNotification {
-  type: 'success' | 'warning' | 'error';
-  message: string;
-}
-
 export type ImportDestination =
   | {
       mode: 'new';
@@ -342,7 +337,7 @@ export function ImportExportModal({
 
   useEffect(() => {
     if (!open) {
-      // Release queued File references promptly on close for 8GB-RAM devices
+      // Drop the File references so they can be garbage collected
       setQueuedFiles([]);
       setRejectedWarning(null);
       setIsDragging(false);
@@ -545,7 +540,7 @@ export function ImportExportModal({
           );
         }
 
-        // Yield between queued files to keep memory & UI responsive on 8GB laptops
+        // Yield between files so the UI stays responsive
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
 
@@ -707,7 +702,6 @@ export function ImportExportModal({
             : 'max-w-2xl max-h-[85vh]'
         }`}
       >
-        {/* Modal Header */}
         <div
           className={`px-6 border-b border-slate-200 dark:border-slate-800 shrink-0 ${
             isPrintPreviewActive ? 'py-4' : 'pt-5 pb-4 space-y-4'
@@ -724,7 +718,7 @@ export function ImportExportModal({
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                 {isPrintPreviewActive
                   ? currentNote.title?.trim() || 'Untitled Note'
-                  : '100% local & offline — files never leave your device.'}
+                  : 'Files stay on your device.'}
               </p>
             </div>
             <button
@@ -742,7 +736,6 @@ export function ImportExportModal({
             </button>
           </div>
 
-          {/* Segmented 2-Tab Pill Switcher */}
           {!isPrintPreviewActive && (
             <div
               role="tablist"
@@ -783,7 +776,6 @@ export function ImportExportModal({
           )}
         </div>
 
-        {/* Body */}
         {isPrintPreviewActive ? (
           <PrintPreviewPanel
             note={currentNote}
@@ -809,7 +801,6 @@ export function ImportExportModal({
               />
 
               {summary ? (
-                /* Inline Post-Import Summary */
                 <div
                   data-testid="import-summary"
                   className="space-y-4"
@@ -868,7 +859,6 @@ export function ImportExportModal({
                 </div>
               ) : (
                 <>
-                  {/* Smart Dropzone */}
                   {queuedFiles.length === 0 ? (
                     <div
                       onDragEnter={handleDragEnter}
@@ -910,7 +900,6 @@ export function ImportExportModal({
                         <span>Browse Files</span>
                       </button>
 
-                      {/* Supported Format Chips */}
                       <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
                         {SUPPORTED_IMPORT_CHIPS.map((ext) => (
                           <span
@@ -923,7 +912,6 @@ export function ImportExportModal({
                       </div>
                     </div>
                   ) : (
-                    /* File Queue View */
                     <div
                       onDragEnter={handleDragEnter}
                       onDragOver={handleDragOver}
@@ -1000,7 +988,6 @@ export function ImportExportModal({
                     </div>
                   )}
 
-                  {/* Destination Mode */}
                   <div className="space-y-2.5">
                     <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Destination
@@ -1119,7 +1106,6 @@ export function ImportExportModal({
                     </div>
                   )}
 
-                  {/* Import Footer Actions */}
                   <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
                     <span className="text-xs text-slate-500 dark:text-slate-400">
                       {progressText ||
@@ -1160,9 +1146,7 @@ export function ImportExportModal({
               )}
             </div>
           ) : (
-            /* Export Tab */
             <div className="space-y-5" role="tabpanel" aria-label="Export options">
-              {/* Step 1 — Scope Pills */}
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   1. Choose what to export
@@ -1215,7 +1199,6 @@ export function ImportExportModal({
                 )}
               </div>
 
-              {/* Step 2 — Format Card Grid */}
               <div className="space-y-2.5">
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   2. Pick a format

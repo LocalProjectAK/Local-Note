@@ -74,7 +74,6 @@ export function UpdateModal({
       }}
     >
       <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
-        {/* Header */}
         <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
           <div className="flex items-start gap-3 min-w-0">
             <div
@@ -133,7 +132,6 @@ export function UpdateModal({
           )}
         </div>
 
-        {/* Body */}
         <div className="px-6 py-3 space-y-3">
           {phase === 'downloading' && (
             <div
@@ -146,7 +144,7 @@ export function UpdateModal({
                   className="truncate font-medium text-slate-700 dark:text-slate-200"
                 >
                   {progress && progress.totalFiles > 0
-                    ? `Downloading ${Math.min(progress.completedFiles + 1, progress.totalFiles)} of ${progress.totalFiles} — ${progress.currentFile}`
+                    ? `Downloading ${Math.min(progress.completedFiles + 1, progress.totalFiles)} of ${progress.totalFiles}: ${progress.currentFile}`
                     : 'Preparing download…'}
                 </span>
                 <span
@@ -203,7 +201,6 @@ export function UpdateModal({
           </div>
         </div>
 
-        {/* Footer Buttons */}
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/80 flex items-center justify-end gap-2.5">
           {phase === 'available' && (
             <>

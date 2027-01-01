@@ -983,13 +983,12 @@ export function RichTextEditor({
           aria-label="Formatting toolbar"
         >
           <div className={`${contentWidthClass} flex flex-wrap items-center gap-1`}>
-            {/* Prominent Subscript & Superscript + Symbols */}
             <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => editor.chain().focus().toggleSubscript().run()}
                 className={btnClass(editor.isActive('subscript'))}
-                title="Subscript (Ctrl+, / Cmd+,) — e.g. H₂O"
+                title="Subscript (Ctrl+, / Cmd+,), e.g. H₂O"
                 aria-label="Subscript"
                 aria-pressed={editor.isActive('subscript')}
               >
@@ -999,7 +998,7 @@ export function RichTextEditor({
                 type="button"
                 onClick={() => editor.chain().focus().toggleSuperscript().run()}
                 className={btnClass(editor.isActive('superscript'))}
-                title="Superscript (Ctrl+. / Cmd+.) — e.g. Fe³⁺, 10⁻⁵"
+                title="Superscript (Ctrl+. / Cmd+.), e.g. Fe³⁺, 10⁻⁵"
                 aria-label="Superscript"
                 aria-pressed={editor.isActive('superscript')}
               >
@@ -1038,7 +1037,6 @@ export function RichTextEditor({
               </button>
             </div>
 
-            {/* Text Style */}
             <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
@@ -1171,7 +1169,6 @@ export function RichTextEditor({
               </button>
             </div>
 
-            {/* Headings */}
             <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
@@ -1211,7 +1208,6 @@ export function RichTextEditor({
               </button>
             </div>
 
-            {/* Lists & Quote */}
             <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
@@ -1312,7 +1308,6 @@ export function RichTextEditor({
               </button>
             </div>
 
-            {/* Table & Local Image */}
             <div className="flex items-center gap-0.5 pr-1.5 mr-1 border-r border-slate-200 dark:border-slate-700">
               <div ref={tableMenuRef} className="relative">
                 <button
@@ -1484,7 +1479,7 @@ export function RichTextEditor({
                 type="button"
                 onClick={() => imageInputRef.current?.click()}
                 className={btnClass(false)}
-                title="Insert Local Image (PNG, JPG, WebP, GIF) — or paste/drop directly"
+                title="Insert Local Image (PNG, JPG, WebP, GIF). You can also paste or drop one."
                 aria-label="Insert Image"
               >
                 <ImagePlus className="w-4 h-4 mr-1" />
@@ -1599,7 +1594,6 @@ export function RichTextEditor({
               </button>
             </div>
 
-            {/* Clear Formatting, Find & Undo / Redo */}
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
@@ -1668,7 +1662,6 @@ export function RichTextEditor({
       )}
 
       <div className="relative flex-1 flex flex-col min-h-0">
-        {/* Floating Find & Replace Bar */}
         <FindReplaceBar
           open={findOpen}
           showReplace={findShowReplace}
@@ -1719,7 +1712,6 @@ export function RichTextEditor({
           }}
         />
 
-        {/* Writing Canvas */}
         <div
           ref={editorContainerRef}
           className={`bn-editor bn-editor-fs-${editorFontSizePx} flex-1 overflow-y-auto px-6 py-5 sm:px-10 sm:py-6`}

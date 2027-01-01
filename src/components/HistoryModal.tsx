@@ -105,7 +105,6 @@ export function HistoryModal({
       }}
     >
       <div className="w-full max-w-4xl max-h-[88vh] h-[min(640px,88vh)] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl flex flex-col overflow-hidden">
-        {/* Header */}
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Clock className="w-5 h-5 text-cyan-700 dark:text-cyan-400 shrink-0" />
@@ -114,7 +113,7 @@ export function HistoryModal({
                 id="history-modal-title"
                 className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
               >
-                Version History — {noteTitle || 'Untitled Note'}
+                Version History: {noteTitle || 'Untitled Note'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Up to 10 local snapshots saved automatically when content changes (every 3 minutes).
@@ -133,7 +132,6 @@ export function HistoryModal({
           </button>
         </div>
 
-        {/* Body */}
         {loading ? (
           <div className="flex-1 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
             Loading local snapshots…
@@ -150,7 +148,6 @@ export function HistoryModal({
           </div>
         ) : (
           <div className="flex-1 min-h-0 flex flex-col sm:flex-row">
-            {/* Snapshot list */}
             <aside
               aria-label="Saved versions"
               className="w-full sm:w-64 shrink-0 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-800 overflow-y-auto max-h-48 sm:max-h-none divide-y divide-slate-100 dark:divide-slate-800"
@@ -189,7 +186,6 @@ export function HistoryModal({
               })}
             </aside>
 
-            {/* Snapshot preview */}
             <div className="flex-1 min-w-0 overflow-y-auto p-6 bg-slate-50/50 dark:bg-slate-950/50">
               {selectedSnapshot && (
                 <div className="max-w-2xl mx-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
@@ -212,7 +208,6 @@ export function HistoryModal({
           </div>
         )}
 
-        {/* Footer */}
         <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
           <span className="text-xs text-slate-500 dark:text-slate-400">
             {readOnly

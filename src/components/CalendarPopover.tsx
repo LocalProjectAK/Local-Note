@@ -81,7 +81,6 @@ export function CalendarPopover({
       aria-label="Insert date or dated checklist item"
       className="absolute right-0 top-full z-40 mt-1.5 w-[310px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-3"
     >
-      {/* Mode Toggle Header */}
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <div
           className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800"
@@ -128,7 +127,6 @@ export function CalendarPopover({
         </button>
       </div>
 
-      {/* Format & Helper */}
       <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-100 dark:border-slate-800">
         <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
           {mode === 'checklist'
@@ -163,7 +161,6 @@ export function CalendarPopover({
         </div>
       </div>
 
-      {/* Month Navigation & Today Shortcut */}
       <div className="flex items-center justify-between gap-1 mb-2">
         <button
           type="button"
@@ -209,7 +206,6 @@ export function CalendarPopover({
         </div>
       </div>
 
-      {/* Weekday Row */}
       <div className="grid grid-cols-7 gap-0.5 mb-1 text-center">
         {WEEKDAY_LABELS.map((wd) => (
           <div
@@ -221,7 +217,6 @@ export function CalendarPopover({
         ))}
       </div>
 
-      {/* 6x7 Day Grid */}
       <div className="grid grid-cols-7 gap-0.5">
         {cells.map((cell) => {
           const cellDate = new Date(cell.year, cell.month, cell.day);

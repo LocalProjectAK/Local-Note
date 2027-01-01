@@ -196,7 +196,6 @@ export function ChartBuilderModal({
       }}
     >
       <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
-        {/* Header */}
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div>
             <h2
@@ -206,8 +205,7 @@ export function ChartBuilderModal({
               {isEditing ? 'Edit Chart' : 'Chart Builder'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Pick a chart style, type your numbers, and preview it live — saved
-              100% offline.
+              Pick a chart style and type in your numbers.
             </p>
           </div>
           <button
@@ -220,9 +218,7 @@ export function ChartBuilderModal({
           </button>
         </div>
 
-        {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          {/* Step 1: Choose Chart Type */}
           <div>
             <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2">
               1. Choose Chart Type
@@ -268,9 +264,7 @@ export function ChartBuilderModal({
             </div>
           </div>
 
-          {/* Step 2 & 3 Split: Easy Data Table + Live Preview */}
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.15fr] gap-5 items-start">
-            {/* Easy Data Table */}
             <div className="space-y-3.5">
               <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                 2. Enter Labels &amp; Numbers
@@ -311,7 +305,6 @@ export function ChartBuilderModal({
                 </div>
               </div>
 
-              {/* 2-Column Data Rows */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
                 <div className="grid grid-cols-[1fr_110px_36px] gap-2 px-3 py-2 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                   <span>Label (Words)</span>
@@ -390,7 +383,6 @@ export function ChartBuilderModal({
               )}
             </div>
 
-            {/* Live Preview */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
                 <span>3. Live Preview</span>
@@ -410,7 +402,6 @@ export function ChartBuilderModal({
           </div>
         </div>
 
-        {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"

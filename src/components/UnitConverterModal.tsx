@@ -132,7 +132,6 @@ export function UnitConverterModal({
         </div>
 
         <div className="p-5 space-y-4">
-          {/* Category Tabs */}
           <div
             role="tablist"
             aria-label="Unit categories"
@@ -159,7 +158,6 @@ export function UnitConverterModal({
             })}
           </div>
 
-          {/* Input Value & Unit Controls */}
           <div className="space-y-3">
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
@@ -232,7 +230,6 @@ export function UnitConverterModal({
             </div>
           </div>
 
-          {/* Live Output */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-4 py-3">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -275,7 +272,6 @@ export function UnitConverterModal({
             </div>
           )}
 
-          {/* Footer Actions */}
           <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"

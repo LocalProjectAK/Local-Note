@@ -57,7 +57,6 @@ export function TrashRetentionModal({
       }}
     >
       <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
-        {/* Header */}
         <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
           <div className="flex items-start gap-3 min-w-0">
             <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
@@ -87,7 +86,6 @@ export function TrashRetentionModal({
           </button>
         </div>
 
-        {/* Body */}
         <div className="px-6 py-4 space-y-5">
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 px-3 py-2 text-xs text-slate-600 dark:text-slate-300 truncate">
             Moving{' '}
@@ -130,7 +128,6 @@ export function TrashRetentionModal({
           </label>
         </div>
 
-        {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/80 flex items-center justify-end gap-2.5">
           <button
             type="button"

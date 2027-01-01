@@ -150,7 +150,6 @@ export function EquationBuilderModal({
       }}
     >
       <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
-        {/* Header */}
         <div className="flex items-start justify-between px-6 pt-5 pb-3 shrink-0">
           <div>
             <h2
@@ -160,7 +159,7 @@ export function EquationBuilderModal({
               {isEditing ? 'Edit Equation' : 'Symbols / Equation'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Offline scientific symbols &amp; textbook math powered by bundled KaTeX.
+              Symbols, fractions, isotopes, ions and custom LaTeX.
             </p>
           </div>
           <button
@@ -173,9 +172,7 @@ export function EquationBuilderModal({
           </button>
         </div>
 
-        {/* Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto px-6 pb-5">
-          {/* 7-Tab Bar */}
           <div
             className="grid grid-cols-4 sm:grid-cols-7 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 mb-4"
             role="tablist"
@@ -215,7 +212,6 @@ export function EquationBuilderModal({
             />
           ) : (
             <>
-              {/* Active Preset Form */}
               <div className="space-y-3 mb-4">
                 {state.tab === 'sum' && (
                   <div className="grid grid-cols-2 gap-3">
@@ -400,7 +396,7 @@ export function EquationBuilderModal({
                             : 'text-slate-600 dark:text-slate-300'
                         }`}
                       >
-                        Right (Ion — e.g. SO₄²⁻)
+                        Right (ion, e.g. SO₄²⁻)
                       </button>
                       <button
                         type="button"
@@ -411,7 +407,7 @@ export function EquationBuilderModal({
                             : 'text-slate-600 dark:text-slate-300'
                         }`}
                       >
-                        Left (Isotope — e.g. ²³⁵₉₂U)
+                        Left (isotope, e.g. ²³⁵₉₂U)
                       </button>
                     </div>
                     <div className="grid grid-cols-3 gap-3">
@@ -486,7 +482,6 @@ export function EquationBuilderModal({
                 )}
               </div>
 
-              {/* Display Mode Toggle */}
               <div className="mb-4">
                 <div className={labelClass}>Placement</div>
                 <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
@@ -515,7 +510,6 @@ export function EquationBuilderModal({
                 </div>
               </div>
 
-              {/* Live KaTeX Preview */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -558,7 +552,6 @@ export function EquationBuilderModal({
           )}
         </div>
 
-        {/* Fixed Footer */}
         <div className="flex items-center justify-between gap-2.5 px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
           {isSymbolsTab ? (
             <>

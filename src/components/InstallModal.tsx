@@ -38,8 +38,8 @@ export function InstallModal({open, isIOS, onClose}: InstallModalProps) {
         </div>
 
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
-          Local Note works 100% offline once cached. Install it to your desktop
-          or dock for instant launch without a browser address bar:
+          Install Local Note to open it from your desktop or dock in its own
+          window. It also works offline:
         </p>
 
         {isIOS ? (

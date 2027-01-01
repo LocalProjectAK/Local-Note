@@ -484,7 +484,6 @@ export function ExportModal({
             : 'max-w-lg max-h-[90vh]'
         }`}
       >
-        {/* Modal Header */}
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {renderFormatIcon()}
@@ -517,10 +516,8 @@ export function ExportModal({
           </button>
         </div>
 
-        {/* Body */}
         {previewMode && !exceedsPreviewLimit ? (
           <>
-            {/* Real-time toggles toolbar above preview */}
             <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 shrink-0">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 {isZip && (
@@ -586,7 +583,6 @@ export function ExportModal({
               </div>
             </div>
 
-            {/* Live Preview Canvas */}
             <div className="flex-1 min-h-0 flex flex-col md:flex-row bg-slate-100 dark:bg-slate-950/70">
               {isZip && (
                 <aside
@@ -803,21 +799,19 @@ export function ExportModal({
               >
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  File exceeds 5 MB — live preview disabled to keep memory fast
+                  No live preview for files over 5 MB
                 </span>
               </div>
             )}
           </div>
         )}
 
-        {/* Error banner */}
         {error && (
           <div className="px-6 py-2 bg-rose-50 dark:bg-rose-950/50 border-t border-rose-200 dark:border-rose-900 text-xs font-medium text-rose-700 dark:text-rose-300">
             {error}
           </div>
         )}
 
-        {/* Footer Actions */}
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="flex items-center gap-2">
             {previewMode && !exceedsPreviewLimit ? (

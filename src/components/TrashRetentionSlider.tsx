@@ -74,7 +74,6 @@ export function TrashRetentionSlider({
 
   return (
     <div className="w-full select-none">
-      {/* Labels row directly above the pill */}
       <div className="flex items-center justify-between mb-2">
         {TRASH_RETENTION_STOPS.map((days) => {
           const isActive = days === value;
@@ -96,7 +95,6 @@ export function TrashRetentionSlider({
         })}
       </div>
 
-      {/* Chunky 28px pill track with inset stop coordinate system */}
       <div
         ref={trackRef}
         role="slider"
@@ -124,7 +122,6 @@ export function TrashRetentionSlider({
         }}
         className="relative h-7 w-full rounded-full bg-slate-200/80 dark:bg-slate-700/80 cursor-pointer select-none overflow-hidden touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600/50"
       >
-        {/* Active gradient pill fill flush at left/right caps (hidden at 3 days) */}
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute left-0 top-0 bottom-0 rounded-full bg-[linear-gradient(90deg,rgba(226,232,240,0.45)_0%,#7dd3fc_25%,#6ee7b7_50%,#fde68a_76%,#fb923c_100%)] dark:bg-[linear-gradient(90deg,rgba(71,85,105,0.45)_0%,#38bdf8_28%,#34d399_54%,#facc15_78%,#f97316_100%)] transition-all duration-200 ease-out ${FILL_WIDTH_CLASSES[activeIndex]} ${
@@ -132,12 +129,11 @@ export function TrashRetentionSlider({
           }`}
         />
 
-        {/* Inset stop coordinate track (14px inset so 20px thumb keeps 4px breathing room) */}
+        {/* 14px inset so the 20px thumb stays inside the 28px track */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-3.5 right-3.5"
         >
-          {/* Subtle vertical tick marks */}
           {TRASH_RETENTION_STOPS.map((days, idx) => (
             <span
               key={days}
@@ -151,7 +147,6 @@ export function TrashRetentionSlider({
             />
           ))}
 
-          {/* Plain circular white thumb (no colored border) */}
           <span
             className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white shadow-sm transition-all duration-200 ease-out ${STOP_POS_CLASSES[activeIndex]}`}
           />

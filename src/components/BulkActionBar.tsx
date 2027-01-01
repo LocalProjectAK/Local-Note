@@ -112,7 +112,6 @@ export function BulkActionBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-1">
-        {/* Move dropdown */}
         <button
           type="button"
           disabled={disabled}
@@ -128,7 +127,6 @@ export function BulkActionBar({
           <ChevronDown className="w-2.5 h-2.5 shrink-0 opacity-70" />
         </button>
 
-        {/* Tag popover */}
         <button
           type="button"
           disabled={disabled}
@@ -141,7 +139,6 @@ export function BulkActionBar({
           <span>Tag</span>
         </button>
 
-        {/* Pin / Unpin */}
         <button
           type="button"
           disabled={disabled}
@@ -157,7 +154,6 @@ export function BulkActionBar({
           <span>{shouldPin ? 'Pin' : 'Unpin'}</span>
         </button>
 
-        {/* Export selected as ZIP */}
         <button
           type="button"
           disabled={disabled}
@@ -170,7 +166,6 @@ export function BulkActionBar({
           <span>Export (.zip)</span>
         </button>
 
-        {/* Trash */}
         <button
           type="button"
           disabled={disabled}
@@ -183,7 +178,6 @@ export function BulkActionBar({
         </button>
       </div>
 
-      {/* Inline Move Notebook Menu */}
       {openMenu === 'move' && (
         <div
           role="menu"
@@ -216,7 +210,6 @@ export function BulkActionBar({
         </div>
       )}
 
-      {/* Inline Bulk Tag Menu */}
       {openMenu === 'tag' && (
         <div
           role="dialog"

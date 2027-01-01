@@ -79,7 +79,6 @@ export function NoteOutlinePanel({
           )}
         </div>
 
-        {/* Collapsible Backlinks ("Linked from…") */}
         <section
           aria-label="Backlinks"
           data-testid="outline-backlinks-section"

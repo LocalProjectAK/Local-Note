@@ -95,7 +95,7 @@ export function LocalStorageMeter({refreshToken}: LocalStorageMeterProps) {
     countSuffix,
   ]
     .filter(Boolean)
-    .join(' — ');
+    .join(' • ');
 
   return (
     <div className="shrink-0 border-t border-slate-200 px-3 py-2.5 dark:border-slate-800">

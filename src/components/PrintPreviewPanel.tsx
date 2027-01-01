@@ -261,7 +261,7 @@ export function PrintPreviewPanel({
     document.body.appendChild(iframe);
   }, [resolving, printing, clearTimers, removePrintIframe, section, options]);
 
-  // Intercept Ctrl+P / Cmd+P while Print Preview is active so the clean sheet prints
+  // Ctrl+P / Cmd+P prints the preview, not the whole app
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
@@ -303,7 +303,6 @@ export function PrintPreviewPanel({
       className="flex flex-col flex-1 min-h-0"
       data-testid="print-preview-panel"
     >
-      {/* Top Info Banner & Options */}
       <div className="px-6 py-3.5 space-y-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 shrink-0">
         <div
           role="status"
@@ -313,7 +312,7 @@ export function PrintPreviewPanel({
           <Info className="w-4 h-4 shrink-0 mt-0.5 text-cyan-700 dark:text-cyan-400" />
           <span>
             No printer connected? You can still choose &lsquo;Save as PDF&rsquo;
-            inside the print dialog — or click &lsquo;Download PDF (.pdf)&rsquo;
+            inside the print dialog, or click &lsquo;Download PDF (.pdf)&rsquo;
             below.
           </span>
         </div>
@@ -368,7 +367,6 @@ export function PrintPreviewPanel({
         )}
       </div>
 
-      {/* White-Paper A4 Preview Sheet */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100 dark:bg-slate-950/70">
         {resolving ? (
           <div className="mx-auto max-w-[720px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white p-10 text-center text-sm text-slate-500">
@@ -410,7 +408,6 @@ export function PrintPreviewPanel({
         )}
       </div>
 
-      {/* Footer Action Bar */}
       <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
         <button
           type="button"
