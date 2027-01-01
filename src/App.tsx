@@ -1,84 +1,42 @@
-import {lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-  ArrowLeft,
-  ArrowUpDown,
-  Check,
-  CheckCircle2,
-  CheckSquare,
-  ClipboardCopy,
-  Clock,
-  Copy,
-  Download,
-  FileJson,
-  FilePlus2,
-  FolderInput,
-  HardDrive,
-  Hash,
-  ListTree,
-  Lock,
-  Maximize2,
-  Minimize2,
-  Moon,
-  MoreHorizontal,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Pencil,
-  Pin,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  Shield,
-  ShieldCheck,
-  Square,
-  SquarePen,
-  Sun,
-  Trash2,
-  Upload,
-  WifiOff,
-  X,
-} from 'lucide-react';
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {Minimize2} from 'lucide-react';
+import {AppHeader} from './components/AppHeader';
 import {BackupModal} from './components/BackupModal';
-import {BulkActionBar} from './components/BulkActionBar';
 import {ConfirmDialog} from './components/ConfirmDialog';
 import {DeleteNotebookModal} from './components/DeleteNotebookModal';
+import {EditorStatusBar} from './components/EditorStatusBar';
+import {EditorToolbar} from './components/EditorToolbar';
+import {EmptyEditor} from './components/EmptyEditor';
 import type {ExportRequest} from './components/ExportModal';
 import {HistoryModal} from './components/HistoryModal';
 import type {
   ExportScope,
   ImportDestination,
   ImportExportTab,
-  ImportNotification,
 } from './components/ImportExportModal';
 import {InstallModal} from './components/InstallModal';
-
-const ExportModal = lazy(() =>
-  import('./components/ExportModal').then((m) => ({default: m.ExportModal})),
-);
-const ImportExportModal = lazy(() =>
-  import('./components/ImportExportModal').then((m) => ({
-    default: m.ImportExportModal,
-  })),
-);
-import {LocalStorageMeter} from './components/LocalStorageMeter';
-import {
-  NotebookIconGlyph,
-  getNotebookColorMeta,
-} from './components/NotebookIcons';
 import {NotebookModal} from './components/NotebookModal';
+import {NoteList} from './components/NoteList';
+import type {DraggedNote} from './components/NoteListItem';
 import {NoteOutlinePanel} from './components/NoteOutlinePanel';
 import {NoteTagsBar} from './components/NoteTagsBar';
 import {RichTextEditor} from './components/RichTextEditor';
 import {SecurityModal} from './components/SecurityModal';
+import {Sidebar} from './components/Sidebar';
 import {TrashRetentionModal} from './components/TrashRetentionModal';
-import {TrashRetentionSlider} from './components/TrashRetentionSlider';
 import {UpdateModal} from './components/UpdateModal';
+import {UpdateNotice} from './components/UpdateNotice';
 import {VaultUnlockScreen} from './components/VaultUnlockScreen';
 import {
-  deleteImageRecord,
-  deleteNoteRecord,
   deleteNotebookRecord,
-  deleteSnapshotsForNote,
   disableVaultPassphrase,
   enableOrChangeVaultPassphrase,
   getAllImageRecords,
@@ -94,22 +52,20 @@ import {
   saveNotebook,
   saveRecentSymbols,
   saveSecurityMeta,
-  saveSnapshotWithCap,
   saveTrashPreferences,
   unlockVaultWithPassphrase,
 } from './db/storage';
+import {useActionToast} from './hooks/useActionToast';
+import {useAutoLock} from './hooks/useAutoLock';
+import {useBulkActions} from './hooks/useBulkActions';
+import {useEditorShortcuts} from './hooks/useEditorShortcuts';
+import {useLibraryViews} from './hooks/useLibraryViews';
+import {useNoteAutosave} from './hooks/useNoteAutosave';
+import {useNoteLinks} from './hooks/useNoteLinks';
 import {usePWAInstall} from './hooks/usePWAInstall';
-import {computeBacklinks} from './utils/backlinksUtils';
-import {
-  buildDuplicateTitle,
-  EDITOR_FONT_SIZE_PRESETS,
-  formatSavedAgo,
-  loadEditorFontSize,
-  rewriteImageIdsInHtml,
-  saveEditorFontSize,
-  type EditorFontSize,
-  type OutlineHeading,
-} from './utils/convenienceUtils';
+import {useTheme} from './hooks/useTheme';
+import {useTrashCleanup} from './hooks/useTrashCleanup';
+import {useUpdateNotice} from './hooks/useUpdateNotice';
 import type {
   AutoLockMinutes,
   BackupData,
@@ -122,17 +78,22 @@ import type {
   SecurityMeta,
   SidebarFilter,
   StoredImage,
-  ThemeMode,
   TrashPreferences,
   TrashRetentionDays,
 } from './types/notebook';
+import {
+  buildDuplicateTitle,
+  loadEditorFontSize,
+  rewriteImageIdsInHtml,
+  saveEditorFontSize,
+  type EditorFontSize,
+  type OutlineHeading,
+} from './utils/convenienceUtils';
+import {createId} from './utils/createId';
 import {base64ToBytes, deriveAesKey, verifyKey} from './utils/crypto';
 import {
-  buildPlainTextExport,
   countWordsAndChars,
-  escapeHtml,
   htmlToPlainText,
-  sanitizeHtmlForPreview,
   type HtmlExportSection,
 } from './utils/exportUtils';
 import type {ImportedNoteDraft} from './utils/fileImporters';
@@ -140,38 +101,27 @@ import {
   editorImageUrlRegistry,
   extractImageIdsFromHtml,
 } from './utils/imageUtils';
+import {copyNoteToClipboard} from './utils/noteClipboard';
 import {
-  SORT_OPTIONS,
   addTagToList,
-  applyBulkTagOperation,
-  collectTagsWithCounts,
   loadSortPreference,
   normalizeTags,
   removeTagFromList,
   saveSortPreference,
-  shouldBulkPin,
 } from './utils/organizationUtils';
-import {
-  filterAndSortNotes,
-  formatRelativeTime,
-  getSnippet,
-} from './utils/searchUtils';
-import {shouldCreateSnapshot} from './utils/snapshotUtils';
 import {
   DEFAULT_TRASH_PREFERENCES,
   formatTrashCountdown,
-  normalizeTrashedNotes,
-  partitionExpiredTrashedNotes,
 } from './utils/trashUtils';
 
-function createId(prefix: string): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}_${crypto.randomUUID()}`;
-  }
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-}
-
-const NOTE_DRAG_MIME = 'application/x-local-note-id';
+const ExportModal = lazy(() =>
+  import('./components/ExportModal').then((m) => ({default: m.ExportModal})),
+);
+const ImportExportModal = lazy(() =>
+  import('./components/ImportExportModal').then((m) => ({
+    default: m.ImportExportModal,
+  })),
+);
 
 interface ConfirmState {
   open: boolean;
@@ -182,39 +132,35 @@ interface ConfirmState {
   onConfirm: () => Promise<void> | void;
 }
 
+function buildNotebook(
+  name: string,
+  color: NotebookColor = 'slate',
+  icon: NotebookIcon = 'folder',
+): Notebook {
+  const now = Date.now();
+  return {
+    id: createId('nb'),
+    name,
+    color,
+    icon,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/** The note to open first: pinned notes win, then the most recently edited. */
+function pickInitialNote(notes: Note[]): Note | undefined {
+  return notes
+    .filter((n) => n.trashedAt === null)
+    .sort((a, b) => {
+      const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+      return pinDiff !== 0 ? pinDiff : b.updatedAt - a.updatedAt;
+    })[0];
+}
+
 export default function App() {
-  // Theme state
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem('localnote.theme');
-      if (saved === 'dark' || saved === 'light') return saved;
-      if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-        return 'dark';
-      }
-    } catch {
-      // ignore
-    }
-    return 'light';
-  });
+  const {theme, toggleTheme} = useTheme();
 
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    try {
-      localStorage.setItem('localnote.theme', theme);
-    } catch {
-      // ignore
-    }
-  }, [theme]);
-
-  const toggleTheme = () =>
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-
-  // PWA & Offline state
   const {
     canPromptInstall,
     isInstalled,
@@ -236,7 +182,6 @@ export default function App() {
   } = usePWAInstall();
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
 
-  // Vault & Data state
   const [loading, setLoading] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
   const [security, setSecurity] = useState<SecurityMeta>({
@@ -253,7 +198,6 @@ export default function App() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [recentSymbols, setRecentSymbols] = useState<string[]>([]);
 
-  // Navigation & UI state
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
     if (window.innerWidth < 768) return false;
@@ -279,8 +223,6 @@ export default function App() {
   const [sortOrder, setSortOrder] = useState<NoteSortOrder>(loadSortPreference);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
-  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
-  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [storageRefreshToken, setStorageRefreshToken] = useState(0);
   const [editorFontSize, setEditorFontSize] =
@@ -296,32 +238,11 @@ export default function App() {
     pos: number;
   } | null>(null);
   const scrollSeqRef = useRef(0);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [moveSubmenuOpen, setMoveSubmenuOpen] = useState(false);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
-  const [actionToast, setActionToast] = useState<string | null>(null);
-  const [actionToastFading, setActionToastFading] = useState(false);
-  const actionToastFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const actionToastClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const [updateNoticeFading, setUpdateNoticeFading] = useState(false);
-  const updateNoticeFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const updateNoticeClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const [selectMode, setSelectMode] = useState(false);
-  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
   const [dragOverNotebookId, setDragOverNotebookId] = useState<string | null>(
     null,
   );
-  const draggingNoteRef = useRef<{id: string; notebookId: string} | null>(null);
+  const draggingNoteRef = useRef<DraggedNote | null>(null);
 
-  // Modals & Feature States
   const [notebookModalOpen, setNotebookModalOpen] = useState(false);
   const [editingNotebook, setEditingNotebook] = useState<Notebook | null>(null);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
@@ -352,9 +273,6 @@ export default function App() {
     danger: false,
     onConfirm: () => {},
   });
-  const [importNotice, setImportNotice] = useState<ImportNotification | null>(
-    null,
-  );
   const [importExportOpen, setImportExportOpen] = useState(false);
   const [importExportTab, setImportExportTab] =
     useState<ImportExportTab>('import');
@@ -370,180 +288,53 @@ export default function App() {
   } | null>(null);
   const insertSeqRef = useRef(0);
 
-  // Pending autosave timer, latest edits ref, & snapshot cache
-  const saveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
-    new Map(),
+  const {
+    message: actionToast,
+    fading: actionToastFading,
+    showToast,
+    clearToast,
+  } = useActionToast();
+  const updateNotice = useUpdateNotice(
+    updateStatus,
+    updateMessage,
+    dismissUpdateNotice,
   );
-  const pendingNotesRef = useRef<Map<string, Note>>(new Map());
-  const snapshotCacheRef = useRef<Map<string, NoteSnapshot[]>>(new Map());
 
-  const maybeRecordNoteSnapshot = useCallback(
-    async (note: Note, force = false): Promise<NoteSnapshot[]> => {
-      if (note.trashedAt !== null) return [];
-      let existing = snapshotCacheRef.current.get(note.id);
-      if (!existing) {
-        existing = await getSnapshotsForNote(note.id, vaultKeyRef.current);
-        snapshotCacheRef.current.set(note.id, existing);
+  const handleSnapshotsChange = useCallback(
+    (noteId: string, snapshots: NoteSnapshot[]) => {
+      if (historyOpen && selectedNoteId === noteId) {
+        setHistorySnapshots(snapshots);
       }
-      const now = Date.now();
-      if (!shouldCreateSnapshot(note, existing, now, {force})) {
-        return existing;
-      }
-      const snap: NoteSnapshot = {
-        id: createId('snap'),
-        noteId: note.id,
-        title: note.title,
-        contentHtml: note.contentHtml,
-        createdAt: now,
-        updatedAt: now,
-      };
-      const kept = await saveSnapshotWithCap(snap, vaultKeyRef.current);
-      snapshotCacheRef.current.set(note.id, kept);
-      setHistorySnapshots((prev) =>
-        historyOpen && selectedNoteId === note.id ? kept : prev,
-      );
-      return kept;
     },
     [historyOpen, selectedNoteId],
   );
-
-  const flushPendingSaves = useCallback(async () => {
-    for (const timer of saveTimersRef.current.values()) {
-      clearTimeout(timer);
-    }
-    saveTimersRef.current.clear();
-    const pending = Array.from(pendingNotesRef.current.values());
-    pendingNotesRef.current.clear();
-    if (pending.length > 0) {
-      await saveManyNotes(pending, vaultKeyRef.current);
-      for (const n of pending) {
-        await maybeRecordNoteSnapshot(n);
-      }
-      setSaveState('saved');
-      setLastSavedAt(Date.now());
-    }
-  }, [maybeRecordNoteSnapshot]);
-
-  const clearActionToastTimers = useCallback(() => {
-    if (actionToastFadeTimerRef.current) {
-      clearTimeout(actionToastFadeTimerRef.current);
-      actionToastFadeTimerRef.current = null;
-    }
-    if (actionToastClearTimerRef.current) {
-      clearTimeout(actionToastClearTimerRef.current);
-      actionToastClearTimerRef.current = null;
-    }
-  }, []);
-
-  const clearUpdateNoticeTimers = useCallback(() => {
-    if (updateNoticeFadeTimerRef.current) {
-      clearTimeout(updateNoticeFadeTimerRef.current);
-      updateNoticeFadeTimerRef.current = null;
-    }
-    if (updateNoticeClearTimerRef.current) {
-      clearTimeout(updateNoticeClearTimerRef.current);
-      updateNoticeClearTimerRef.current = null;
-    }
-  }, []);
-
-  const showActionToast = useCallback(
-    (message: string) => {
-      clearActionToastTimers();
-      setActionToastFading(false);
-      setActionToast(message);
-      actionToastFadeTimerRef.current = setTimeout(() => {
-        actionToastFadeTimerRef.current = null;
-        setActionToastFading(true);
-        actionToastClearTimerRef.current = setTimeout(() => {
-          actionToastClearTimerRef.current = null;
-          setActionToast(null);
-          setActionToastFading(false);
-        }, 250);
-      }, 3500);
-    },
-    [clearActionToastTimers],
+  const {
+    saveState,
+    setSaveState,
+    lastSavedAt,
+    setLastSavedAt,
+    snapshotCacheRef,
+    recordSnapshot,
+    flushPendingSaves,
+    scheduleNoteSave,
+    peekDraft,
+    cancelPendingSave,
+    takePendingDraft,
+    markSavedIfIdle,
+  } = useNoteAutosave(vaultKeyRef, handleSnapshotsChange);
+  const {permanentlyDeleteNotes, runTrashMaintenance} = useTrashCleanup(
+    vaultKeyRef,
+    snapshotCacheRef,
+    cancelPendingSave,
   );
 
-  const showUpdateNotice =
-    Boolean(updateMessage) &&
-    (updateStatus === 'offline' ||
-      updateStatus === 'up-to-date' ||
-      updateStatus === 'error');
-
-  const handleDismissUpdateNotice = useCallback(() => {
-    clearUpdateNoticeTimers();
-    setUpdateNoticeFading(false);
-    dismissUpdateNotice();
-  }, [clearUpdateNoticeTimers, dismissUpdateNotice]);
-
-  useEffect(() => {
-    clearUpdateNoticeTimers();
-    setUpdateNoticeFading(false);
-    if (!showUpdateNotice) {
-      return;
-    }
-    updateNoticeFadeTimerRef.current = setTimeout(() => {
-      updateNoticeFadeTimerRef.current = null;
-      setUpdateNoticeFading(true);
-      updateNoticeClearTimerRef.current = setTimeout(() => {
-        updateNoticeClearTimerRef.current = null;
-        setUpdateNoticeFading(false);
-        dismissUpdateNotice();
-      }, 250);
-    }, 3500);
-    return () => {
-      clearUpdateNoticeTimers();
-    };
-  }, [
-    showUpdateNotice,
-    updateMessage,
-    updateStatus,
-    clearUpdateNoticeTimers,
-    dismissUpdateNotice,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      clearActionToastTimers();
-      clearUpdateNoticeTimers();
-    };
-  }, [clearActionToastTimers, clearUpdateNoticeTimers]);
-
-  // Periodic tick to keep "Saved locally • just now / Xm ago" current
+  // Re-render every 30s so relative times ("2m ago") stay current
   useEffect(() => {
     const id = setInterval(() => {
       setNowTick(Date.now());
     }, 30_000);
     return () => clearInterval(id);
   }, []);
-
-  // Close ••• Note Actions dropdown on outside click or Escape
-  useEffect(() => {
-    if (!moreMenuOpen) {
-      setMoveSubmenuOpen(false);
-      return;
-    }
-    const handleOutside = (e: MouseEvent) => {
-      if (
-        moreMenuRef.current &&
-        !moreMenuRef.current.contains(e.target as Node)
-      ) {
-        setMoreMenuOpen(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setMoreMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleEsc);
-    };
-  }, [moreMenuOpen]);
 
   const handleChangeEditorFontSize = useCallback((next: EditorFontSize) => {
     setEditorFontSize(next);
@@ -555,70 +346,6 @@ export default function App() {
     setScrollToHeadingRequest({id: scrollSeqRef.current, pos});
   }, []);
 
-  const permanentlyDeleteNotes = useCallback(
-    async (notesToDelete: Note[], currentNotes: Note[]) => {
-      if (notesToDelete.length === 0) return;
-      const deleteIds = new Set(notesToDelete.map((n) => n.id));
-      const remainingImageIds = new Set<string>();
-      for (const note of currentNotes) {
-        if (deleteIds.has(note.id)) continue;
-        for (const id of extractImageIdsFromHtml(note.contentHtml)) {
-          remainingImageIds.add(id);
-        }
-      }
-
-      const candidateImageIds = new Set<string>();
-      for (const note of notesToDelete) {
-        for (const id of extractImageIdsFromHtml(note.contentHtml)) {
-          if (!remainingImageIds.has(id)) {
-            candidateImageIds.add(id);
-          }
-        }
-        snapshotCacheRef.current.delete(note.id);
-        const timer = saveTimersRef.current.get(note.id);
-        if (timer) {
-          clearTimeout(timer);
-          saveTimersRef.current.delete(note.id);
-        }
-        pendingNotesRef.current.delete(note.id);
-        await deleteNoteRecord(note.id);
-        await deleteSnapshotsForNote(note.id);
-      }
-
-      for (const imageId of candidateImageIds) {
-        await deleteImageRecord(imageId);
-      }
-    },
-    [],
-  );
-
-  const runTrashMaintenance = useCallback(
-    async (
-      sourceNotes: Note[],
-      retentionDays: TrashRetentionDays,
-    ): Promise<Note[]> => {
-      const now = Date.now();
-      const {notes: normalizedNotes, backfilledNotes} = normalizeTrashedNotes(
-        sourceNotes,
-        now,
-      );
-      if (backfilledNotes.length > 0) {
-        await saveManyNotes(backfilledNotes, vaultKeyRef.current);
-      }
-      const {remainingNotes, expiredNotes} = partitionExpiredTrashedNotes(
-        normalizedNotes,
-        retentionDays,
-        now,
-      );
-      if (expiredNotes.length > 0) {
-        await permanentlyDeleteNotes(expiredNotes, normalizedNotes);
-      }
-      return remainingNotes;
-    },
-    [permanentlyDeleteNotes],
-  );
-
-  // Load initial data from IndexedDB
   useEffect(() => {
     let active = true;
     initializeAndLoadUnencrypted()
@@ -641,15 +368,9 @@ export default function App() {
           setIsLocked(false);
           setNotebooks(res.notebooks);
           setNotes(cleanedNotes);
-          const sorted = [...cleanedNotes]
-            .filter((n) => n.trashedAt === null)
-            .sort((a, b) => {
-              const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
-              if (pinDiff !== 0) return pinDiff;
-              return b.updatedAt - a.updatedAt;
-            });
-          setSelectedNoteId(sorted[0]?.id ?? null);
-          setLastSavedAt(sorted[0]?.updatedAt ?? Date.now());
+          const first = pickInitialNote(cleanedNotes);
+          setSelectedNoteId(first?.id ?? null);
+          setLastSavedAt(first?.updatedAt ?? Date.now());
           setStorageRefreshToken((t) => t + 1);
         }
       })
@@ -661,7 +382,8 @@ export default function App() {
     };
   }, [runTrashMaintenance]);
 
-  // Lock vault immediately: flush pending writes first, then wipe key, decrypted notes, snapshots & Object URLs from memory
+  // Pending edits must be saved before the key is dropped. Everything decrypted
+  // is then cleared from memory.
   const handleLockVault = useCallback(async () => {
     if (!security.enabled) return;
     await flushPendingSaves();
@@ -681,52 +403,19 @@ export default function App() {
     setPendingDeleteNotebook(null);
     setFindOpen(false);
     setIsZenMode(false);
-    setImportNotice(null);
     setImportExportOpen(false);
     setExportRequest(null);
     setPendingInsertRequest(null);
-    setMoreMenuOpen(false);
-    setMoveSubmenuOpen(false);
     setOutlineOpen(false);
     setOutlineHeadings([]);
-    clearActionToastTimers();
-    setActionToastFading(false);
-    setActionToast(null);
-  }, [security.enabled, flushPendingSaves, clearActionToastTimers]);
+    clearToast();
+  }, [security.enabled, flushPendingSaves, clearToast]);
 
-  // Auto-lock inactivity timer
-  useEffect(() => {
-    if (isLocked || !security.enabled || security.autoLockMinutes <= 0) {
-      return;
-    }
-    const timeoutMs = security.autoLockMinutes * 60 * 1000;
-    let timer: ReturnType<typeof setTimeout>;
-
-    const resetTimer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        void handleLockVault();
-      }, timeoutMs);
-    };
-
-    resetTimer();
-    const events = [
-      'mousemove',
-      'mousedown',
-      'keydown',
-      'touchstart',
-      'scroll',
-    ] as const;
-    for (const ev of events) {
-      window.addEventListener(ev, resetTimer, {passive: true});
-    }
-    return () => {
-      clearTimeout(timer);
-      for (const ev of events) {
-        window.removeEventListener(ev, resetTimer);
-      }
-    };
-  }, [isLocked, security.enabled, security.autoLockMinutes, handleLockVault]);
+  useAutoLock(
+    !isLocked && security.enabled,
+    security.autoLockMinutes,
+    handleLockVault,
+  );
 
   const handleUnlockVault = async (passphrase: string) => {
     const res = await unlockVaultWithPassphrase(passphrase);
@@ -739,134 +428,60 @@ export default function App() {
     setNotebooks(res.notebooks);
     setNotes(cleanedNotes);
     setIsLocked(false);
-    const active = [...cleanedNotes]
-      .filter((n) => n.trashedAt === null)
-      .sort((a, b) => {
-        const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
-        if (pinDiff !== 0) return pinDiff;
-        return b.updatedAt - a.updatedAt;
-      });
-    setSelectedNoteId(active[0]?.id ?? null);
-    setLastSavedAt(active[0]?.updatedAt ?? Date.now());
+    const first = pickInitialNote(cleanedNotes);
+    setSelectedNoteId(first?.id ?? null);
+    setLastSavedAt(first?.updatedAt ?? Date.now());
     setStorageRefreshToken((t) => t + 1);
   };
 
-  // Global keyboard shortcuts: Focus Mode (Ctrl/Cmd+Shift+F, Esc) & In-Note Find/Replace (Ctrl/Cmd+F, Ctrl/Cmd+H)
-  useEffect(() => {
-    if (isLocked) return;
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      const lower = e.key.toLowerCase();
+  const handleFindShortcut = useCallback((withReplace: boolean) => {
+    setFindOpen(true);
+    setFindShowReplace(withReplace);
+  }, []);
 
-      if (mod && e.shiftKey && lower === 'f') {
-        if (!selectedNoteId) return;
-        e.preventDefault();
-        setIsZenMode((prev) => !prev);
-        return;
-      }
-
-      if (mod && !e.shiftKey && lower === 'f') {
-        if (!selectedNoteId) return;
-        e.preventDefault();
-        setFindOpen(true);
-        setFindShowReplace(false);
-        return;
-      }
-
-      if (mod && lower === 'h') {
-        if (!selectedNoteId) return;
-        e.preventDefault();
-        setFindOpen(true);
-        setFindShowReplace(true);
-        return;
-      }
-
-      if (e.key === 'Escape' && isZenMode) {
-        const hasBlockingOverlay = Boolean(
-          findOpen ||
-            historyOpen ||
-            notebookModalOpen ||
-            securityModalOpen ||
-            backupModalOpen ||
-            installGuideOpen ||
-            pendingTrashNoteId ||
-            pendingBulkTrashIds ||
-            pendingDeleteNotebook ||
-            importExportOpen ||
-            Boolean(exportRequest) ||
-            confirmState.open ||
-            document.querySelector('[role="dialog"], [role="menu"]'),
-        );
-        if (!hasBlockingOverlay) {
-          e.preventDefault();
-          setIsZenMode(false);
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [
-    isLocked,
-    selectedNoteId,
+  useEditorShortcuts({
+    enabled: !isLocked,
+    hasNote: Boolean(selectedNoteId),
     isZenMode,
-    findOpen,
-    historyOpen,
-    notebookModalOpen,
-    securityModalOpen,
-    backupModalOpen,
-    installGuideOpen,
-    pendingTrashNoteId,
-    pendingBulkTrashIds,
-    pendingDeleteNotebook,
-    importExportOpen,
-    exportRequest,
-    confirmState.open,
-  ]);
+    dialogOpen: Boolean(
+      findOpen ||
+      historyOpen ||
+      notebookModalOpen ||
+      securityModalOpen ||
+      backupModalOpen ||
+      installGuideOpen ||
+      pendingTrashNoteId ||
+      pendingBulkTrashIds ||
+      pendingDeleteNotebook ||
+      importExportOpen ||
+      exportRequest ||
+      confirmState.open,
+    ),
+    setIsZenMode,
+    onFind: handleFindShortcut,
+  });
 
-  // Derived maps & filtered lists
-  const notebooksById = useMemo(
-    () => new Map(notebooks.map((nb) => [nb.id, nb])),
-    [notebooks],
-  );
+  const {
+    notebooksById,
+    activeNotesCount,
+    trashNotesCount,
+    notebookNoteCounts,
+    tagsWithCounts,
+    allTagNames,
+    visibleNotes,
+  } = useLibraryViews({notes, notebooks, filter, searchQuery, sortOrder});
 
-  const activeNotesCount = useMemo(
-    () => notes.filter((n) => n.trashedAt === null).length,
-    [notes],
-  );
+  const bulk = useBulkActions({
+    notes,
+    setNotes,
+    visibleNotes,
+    inTrash: filter.type === 'trash',
+    vaultKeyRef,
+    takePendingDraft,
+    markSavedIfIdle,
+  });
 
-  const trashNotesCount = useMemo(
-    () => notes.filter((n) => n.trashedAt !== null).length,
-    [notes],
-  );
-
-  const notebookNoteCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const n of notes) {
-      if (n.trashedAt === null) {
-        counts.set(n.notebookId, (counts.get(n.notebookId) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [notes]);
-
-  const tagsWithCounts = useMemo(() => collectTagsWithCounts(notes), [notes]);
-  const allTagNames = useMemo(
-    () => tagsWithCounts.map((entry) => entry.tag),
-    [tagsWithCounts],
-  );
-
-  const visibleNotes = useMemo(
-    () =>
-      filterAndSortNotes(notes, notebooksById, {
-        filter,
-        searchQuery,
-        sortOrder,
-      }),
-    [notes, notebooksById, filter, searchQuery, sortOrder],
-  );
-
-  // Prune invalid tag filter if its last note is untagged or trashed
+  // Leave a tag view once no note uses the tag
   useEffect(() => {
     if (
       filter.type === 'tag' &&
@@ -876,34 +491,12 @@ export default function App() {
     }
   }, [filter, tagsWithCounts]);
 
-  // Clear multi-select mode when entering Trash
-  useEffect(() => {
-    if (filter.type === 'trash') {
-      setSelectMode(false);
-      setSelectedBulkIds([]);
-    }
-  }, [filter.type]);
-
-  const validSelectedBulkIds = useMemo(() => {
-    if (selectedBulkIds.length === 0) return [];
-    const activeVisible = new Set(
-      visibleNotes.filter((n) => n.trashedAt === null).map((n) => n.id),
-    );
-    return selectedBulkIds.filter((id) => activeVisible.has(id));
-  }, [selectedBulkIds, visibleNotes]);
-
-  const selectedBulkNotes = useMemo(() => {
-    if (validSelectedBulkIds.length === 0) return [];
-    const idSet = new Set(validSelectedBulkIds);
-    return notes.filter((n) => idSet.has(n.id) && n.trashedAt === null);
-  }, [notes, validSelectedBulkIds]);
-
   const selectedNote = useMemo(
     () => notes.find((n) => n.id === selectedNoteId) ?? null,
     [notes, selectedNoteId],
   );
 
-  // Keep selectedNoteId valid when filtering changes
+  // The open note must always be one of the visible notes
   useEffect(() => {
     if (visibleNotes.length === 0) {
       if (
@@ -920,8 +513,6 @@ export default function App() {
   }, [visibleNotes, selectedNoteId]);
 
   useEffect(() => {
-    setMoreMenuOpen(false);
-    setMoveSubmenuOpen(false);
     setEditorTextStats(null);
     if (!selectedNote) {
       setIsZenMode(false);
@@ -933,34 +524,6 @@ export default function App() {
     }
   }, [selectedNote?.id, selectedNote?.trashedAt]);
 
-  // Schedule debounced IndexedDB save (~300ms) + throttled snapshot check
-  const scheduleNoteSave = useCallback(
-    (updatedNote: Note) => {
-      setSaveState('saving');
-      pendingNotesRef.current.set(updatedNote.id, updatedNote);
-      const existingTimer = saveTimersRef.current.get(updatedNote.id);
-      if (existingTimer) clearTimeout(existingTimer);
-
-      const timer = setTimeout(async () => {
-        saveTimersRef.current.delete(updatedNote.id);
-        const latest = pendingNotesRef.current.get(updatedNote.id);
-        pendingNotesRef.current.delete(updatedNote.id);
-        if (latest) {
-          await saveNote(latest, vaultKeyRef.current);
-          await maybeRecordNoteSnapshot(latest);
-        }
-        if (pendingNotesRef.current.size === 0) {
-          setSaveState('saved');
-          setLastSavedAt(Date.now());
-        }
-      }, 300);
-
-      saveTimersRef.current.set(updatedNote.id, timer);
-    },
-    [maybeRecordNoteSnapshot],
-  );
-
-  // Image storage helpers (reusing existing IndexedDB + AES-GCM helpers)
   const getImageById = useCallback(
     (imageId: string) => getImageRecord(imageId, vaultKeyRef.current),
     [],
@@ -995,7 +558,6 @@ export default function App() {
     [],
   );
 
-  // Pin / Unpin Note
   const handleTogglePinNote = async (note: Note) => {
     if (note.trashedAt !== null) return;
     const updated: Note = {
@@ -1006,7 +568,6 @@ export default function App() {
     await saveNote(updated, vaultKeyRef.current);
   };
 
-  // Version History Modal Handlers
   const handleOpenHistory = async () => {
     if (!selectedNote) return;
     await flushPendingSaves();
@@ -1027,8 +588,8 @@ export default function App() {
   const handleRestoreSnapshot = async (snapshot: NoteSnapshot) => {
     if (!selectedNote || selectedNote.trashedAt !== null) return;
     await flushPendingSaves();
-    // Save safety snapshot of current version before overwriting
-    await maybeRecordNoteSnapshot(selectedNote, true);
+    // Keep the current version in the history so a restore can be undone
+    await recordSnapshot(selectedNote, true);
 
     const restored: Note = {
       ...selectedNote,
@@ -1050,27 +611,14 @@ export default function App() {
     setSaveState('saved');
   };
 
-  // Create Note
   const handleCreateNote = async () => {
     let targetNotebookId =
-      filter.type === 'notebook'
-        ? filter.notebookId
-        : notebooks[0]?.id ?? '';
+      filter.type === 'notebook' ? filter.notebookId : (notebooks[0]?.id ?? '');
 
-    let nextNotebooks = notebooks;
     if (!targetNotebookId || !notebooksById.has(targetNotebookId)) {
-      const now = Date.now();
-      const fallbackNb: Notebook = {
-        id: createId('nb'),
-        name: 'General',
-        color: 'slate',
-        icon: 'folder',
-        createdAt: now,
-        updatedAt: now,
-      };
+      const fallbackNb = buildNotebook('General');
       await saveNotebook(fallbackNb, vaultKeyRef.current);
-      nextNotebooks = [...notebooks, fallbackNb];
-      setNotebooks(nextNotebooks);
+      setNotebooks([...notebooks, fallbackNb]);
       targetNotebookId = fallbackNb.id;
     }
 
@@ -1100,7 +648,6 @@ export default function App() {
     setStorageRefreshToken((t) => t + 1);
   };
 
-  // Import Drafts into Active Notebook via existing IndexedDB + AES-GCM helpers
   const activeImportNotebook = useMemo(() => {
     if (filter.type === 'notebook') {
       const nb = notebooksById.get(filter.notebookId);
@@ -1135,36 +682,21 @@ export default function App() {
 
     await flushPendingSaves();
 
-    let targetNotebookId = destination.notebookId ?? activeImportNotebook?.id ?? '';
+    let targetNotebookId =
+      destination.notebookId ?? activeImportNotebook?.id ?? '';
     let targetNotebookName =
       notebooksById.get(targetNotebookId)?.name ??
       activeImportNotebook?.name ??
       'General';
 
     if (destination.newNotebookName) {
-      const now = Date.now();
-      const createdNb: Notebook = {
-        id: createId('nb'),
-        name: destination.newNotebookName,
-        color: 'cyan',
-        icon: 'folder',
-        createdAt: now,
-        updatedAt: now,
-      };
+      const createdNb = buildNotebook(destination.newNotebookName, 'cyan');
       await saveNotebook(createdNb, vaultKeyRef.current);
       setNotebooks((prev) => [...prev, createdNb]);
       targetNotebookId = createdNb.id;
       targetNotebookName = createdNb.name;
     } else if (!targetNotebookId || !notebooksById.has(targetNotebookId)) {
-      const now = Date.now();
-      const fallbackNb: Notebook = {
-        id: createId('nb'),
-        name: 'General',
-        color: 'slate',
-        icon: 'folder',
-        createdAt: now,
-        updatedAt: now,
-      };
+      const fallbackNb = buildNotebook('General');
       await saveNotebook(fallbackNb, vaultKeyRef.current);
       setNotebooks((prev) => [...prev, fallbackNb]);
       targetNotebookId = fallbackNb.id;
@@ -1221,7 +753,6 @@ export default function App() {
     setPendingInsertRequest((prev) => (prev && prev.id === id ? null : prev));
   }, []);
 
-  // Update active note fields
   const handleTitleChange = (nextTitle: string) => {
     if (!selectedNote || selectedNote.trashedAt !== null) return;
     const updated: Note = {
@@ -1258,16 +789,14 @@ export default function App() {
     noteOverride?: Note,
   ) => {
     const target = noteOverride ?? selectedNote;
-    if (!target || target.trashedAt !== null || target.notebookId === nextNotebookId) {
+    if (
+      !target ||
+      target.trashedAt !== null ||
+      target.notebookId === nextNotebookId
+    ) {
       return;
     }
-    const existingTimer = saveTimersRef.current.get(target.id);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      saveTimersRef.current.delete(target.id);
-    }
-    const latestDraft = pendingNotesRef.current.get(target.id) ?? target;
-    pendingNotesRef.current.delete(target.id);
+    const latestDraft = takePendingDraft(target);
     const now = Date.now();
     const updated: Note = {
       ...latestDraft,
@@ -1276,54 +805,24 @@ export default function App() {
     };
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     await saveNote(updated, vaultKeyRef.current);
-    if (pendingNotesRef.current.size === 0) {
-      setSaveState('saved');
-    }
+    markSavedIfIdle();
     setLastSavedAt(now);
     if (notify) {
-      const targetName =
-        notebooksById.get(nextNotebookId)?.name ?? 'notebook';
-      showActionToast(`Moved to ${targetName}`);
+      const targetName = notebooksById.get(nextNotebookId)?.name ?? 'notebook';
+      showToast(`Moved to ${targetName}`);
     }
   };
 
-  const backlinks = useMemo(
-    () => computeBacklinks(notes, selectedNoteId),
-    [notes, selectedNoteId],
-  );
-
-  const linkableNotes = useMemo(
-    () =>
-      notes
-        .filter((n) => n.trashedAt === null)
-        .map((n) => ({
-          id: n.id,
-          title: n.title,
-          notebookId: n.notebookId,
-        })),
-    [notes],
-  );
-
-  const getNoteLinkInfo = useCallback(
-    (targetId: string) => {
-      const found = notes.find((n) => n.id === targetId);
-      if (!found) {
-        return {title: '', exists: false, trashed: false};
-      }
-      return {
-        title: found.title.trim() || 'Untitled Note',
-        exists: true,
-        trashed: found.trashedAt !== null,
-      };
-    },
-    [notes],
+  const {backlinks, linkableNotes, getNoteLinkInfo} = useNoteLinks(
+    notes,
+    selectedNoteId,
   );
 
   const handleOpenNoteLink = useCallback(
     (targetId: string) => {
       const target = notes.find((n) => n.id === targetId);
       if (!target || target.trashedAt !== null) {
-        showActionToast('Linked note is in Trash or no longer exists.');
+        showToast('Linked note is in Trash or no longer exists.');
         return;
       }
       if (filter.type === 'trash') {
@@ -1345,12 +844,12 @@ export default function App() {
       setSelectedNoteId(target.id);
       setMobilePane('editor');
     },
-    [notes, filter, searchQuery, showActionToast],
+    [notes, filter, searchQuery, showToast],
   );
 
   const handleDuplicateNote = async (source: Note) => {
     if (source.trashedAt !== null) return;
-    const pendingDraft = pendingNotesRef.current.get(source.id) ?? source;
+    const pendingDraft = peekDraft(source);
     const imageIds = extractImageIdsFromHtml(pendingDraft.contentHtml);
     const idMap = new Map<string, string>();
     const now = Date.now();
@@ -1392,67 +891,20 @@ export default function App() {
     setSaveState('saved');
     setLastSavedAt(now);
     setStorageRefreshToken((t) => t + 1);
-    showActionToast('Note duplicated');
+    showToast('Note duplicated');
   };
 
   const handleCopyNote = async (source: Note) => {
-    const draft = pendingNotesRef.current.get(source.id) ?? source;
-    const title = draft.title.trim() || 'Untitled Note';
-    const notebookName = notebooksById.get(draft.notebookId)?.name;
-    const safeBodyHtml = sanitizeHtmlForPreview(draft.contentHtml || '');
-    const htmlPayload = `<h1>${escapeHtml(title)}</h1>${safeBodyHtml}`;
-    const plainPayload = buildPlainTextExport(
-      [
-        {
-          title,
-          notebookName,
-          updatedAt: draft.updatedAt,
-          contentHtml: draft.contentHtml || '',
-        },
-      ],
-      {
-        includeDivider: false,
-        includeMeta: false,
-        pageBreakBetweenNotes: false,
-      },
-    ).trim();
-
-    try {
-      if (
-        typeof ClipboardItem !== 'undefined' &&
-        navigator.clipboard &&
-        typeof navigator.clipboard.write === 'function'
-      ) {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            'text/html': new Blob([htmlPayload], {type: 'text/html'}),
-            'text/plain': new Blob([plainPayload], {type: 'text/plain'}),
-          }),
-        ]);
-        showActionToast('Copied to clipboard');
-        return;
-      }
-    } catch {
-      // Fall through to plain-text clipboard write
-    }
-
-    try {
-      await navigator.clipboard.writeText(plainPayload);
-      showActionToast('Copied to clipboard');
-    } catch {
-      showActionToast('Could not copy to clipboard');
-    }
+    const draft = peekDraft(source);
+    const copied = await copyNoteToClipboard(
+      draft,
+      notebooksById.get(draft.notebookId)?.name,
+    );
+    showToast(copied ? 'Copied to clipboard' : 'Could not copy to clipboard');
   };
 
-  // Trash / Restore / Permanent Delete Note
   const handleMoveToTrash = async (note: Note) => {
-    const existingTimer = saveTimersRef.current.get(note.id);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      saveTimersRef.current.delete(note.id);
-    }
-    const pendingDraft = pendingNotesRef.current.get(note.id) ?? note;
-    pendingNotesRef.current.delete(note.id);
+    const pendingDraft = takePendingDraft(note);
 
     const now = Date.now();
     const updated: Note = {
@@ -1462,9 +914,7 @@ export default function App() {
     };
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     await saveNote(updated, vaultKeyRef.current);
-    if (pendingNotesRef.current.size === 0) {
-      setSaveState('saved');
-    }
+    markSavedIfIdle();
   };
 
   const requestDeleteNote = (noteId: string) => {
@@ -1513,132 +963,11 @@ export default function App() {
     await saveNote(updated, vaultKeyRef.current);
   };
 
-  const toggleBulkSelectId = (noteId: string) => {
-    setSelectMode(true);
-    setSelectedBulkIds((prev) =>
-      prev.includes(noteId)
-        ? prev.filter((id) => id !== noteId)
-        : [...prev, noteId],
-    );
-  };
-
-  const exitSelectMode = () => {
-    setSelectMode(false);
-    setSelectedBulkIds([]);
-  };
-
-  const handleSelectAllVisible = () => {
-    setSelectMode(true);
-    setSelectedBulkIds(
-      visibleNotes.filter((n) => n.trashedAt === null).map((n) => n.id),
-    );
-  };
-
-  const flushPendingDrafts = (targetIds: Set<string>, sourceNotes: Note[]) => {
-    const resolved = new Map<string, Note>();
-    for (const note of sourceNotes) {
-      if (!targetIds.has(note.id)) continue;
-      const existingTimer = saveTimersRef.current.get(note.id);
-      if (existingTimer) {
-        clearTimeout(existingTimer);
-        saveTimersRef.current.delete(note.id);
-      }
-      const pendingDraft = pendingNotesRef.current.get(note.id) ?? note;
-      pendingNotesRef.current.delete(note.id);
-      resolved.set(note.id, pendingDraft);
-    }
-    return resolved;
-  };
-
-  const handleBulkMove = async (targetNotebookId: string) => {
-    if (validSelectedBulkIds.length === 0) return;
-    const idSet = new Set(validSelectedBulkIds);
-    const drafts = flushPendingDrafts(idSet, notes);
-    const now = Date.now();
-    const updatedList: Note[] = [];
-    for (const note of drafts.values()) {
-      if (note.notebookId === targetNotebookId) continue;
-      updatedList.push({...note, notebookId: targetNotebookId, updatedAt: now});
-    }
-    if (updatedList.length > 0) {
-      const byId = new Map(updatedList.map((n) => [n.id, n]));
-      setNotes((prev) => prev.map((n) => byId.get(n.id) ?? n));
-      await saveManyNotes(updatedList, vaultKeyRef.current);
-      if (pendingNotesRef.current.size === 0) setSaveState('saved');
-    }
-    exitSelectMode();
-  };
-
-  const handleBulkTag = async (rawTag: string, mode: 'add' | 'remove') => {
-    if (validSelectedBulkIds.length === 0) return;
-    const idSet = new Set(validSelectedBulkIds);
-    const drafts = flushPendingDrafts(idSet, notes);
-    const now = Date.now();
-    const updatedList: Note[] = [];
-    for (const note of drafts.values()) {
-      const prevTags = normalizeTags(note.tags);
-      const nextTags = applyBulkTagOperation(prevTags, rawTag, mode);
-      const changed =
-        nextTags.length !== prevTags.length ||
-        nextTags.some((t, i) => t !== prevTags[i]);
-      if (!changed) continue;
-      updatedList.push({...note, tags: nextTags, updatedAt: now});
-    }
-    if (updatedList.length > 0) {
-      const byId = new Map(updatedList.map((n) => [n.id, n]));
-      setNotes((prev) => prev.map((n) => byId.get(n.id) ?? n));
-      await saveManyNotes(updatedList, vaultKeyRef.current);
-      if (pendingNotesRef.current.size === 0) setSaveState('saved');
-    }
-  };
-
-  const handleBulkPin = async () => {
-    if (selectedBulkNotes.length === 0) return;
-    const nextPin = shouldBulkPin(selectedBulkNotes);
-    const idSet = new Set(selectedBulkNotes.map((n) => n.id));
-    const drafts = flushPendingDrafts(idSet, notes);
-    const now = Date.now();
-    const updatedList: Note[] = [];
-    for (const note of drafts.values()) {
-      if (Boolean(note.isPinned) === nextPin) continue;
-      updatedList.push({...note, isPinned: nextPin, updatedAt: now});
-    }
-    if (updatedList.length > 0) {
-      const byId = new Map(updatedList.map((n) => [n.id, n]));
-      setNotes((prev) => prev.map((n) => byId.get(n.id) ?? n));
-      await saveManyNotes(updatedList, vaultKeyRef.current);
-      if (pendingNotesRef.current.size === 0) setSaveState('saved');
-    }
-  };
-
-  const executeBulkMoveToTrash = async (
-    targetIds: string[],
-    sourceNotes: Note[],
-  ) => {
-    const idSet = new Set(targetIds);
-    const drafts = flushPendingDrafts(idSet, sourceNotes);
-    const now = Date.now();
-    const updatedList: Note[] = [];
-    for (const note of drafts.values()) {
-      if (note.trashedAt !== null) continue;
-      updatedList.push({...note, trashedAt: now, updatedAt: now});
-    }
-    if (updatedList.length > 0) {
-      const byId = new Map(updatedList.map((n) => [n.id, n]));
-      setNotes(sourceNotes.map((n) => byId.get(n.id) ?? n));
-      await saveManyNotes(updatedList, vaultKeyRef.current);
-      if (pendingNotesRef.current.size === 0) setSaveState('saved');
-    } else if (sourceNotes.length !== notes.length) {
-      setNotes(sourceNotes);
-    }
-    exitSelectMode();
-  };
-
   const handleBulkExportZip = () => {
-    if (selectedBulkNotes.length === 0) return;
-    const count = selectedBulkNotes.length;
-    const sections: HtmlExportSection[] = selectedBulkNotes.map((note) => {
-      const draft = pendingNotesRef.current.get(note.id) ?? note;
+    if (bulk.selectedNotes.length === 0) return;
+    const count = bulk.selectedNotes.length;
+    const sections: HtmlExportSection[] = bulk.selectedNotes.map((note) => {
+      const draft = peekDraft(note);
       return {
         title: draft.title || 'Untitled Note',
         notebookName: notebooksById.get(draft.notebookId)?.name,
@@ -1660,12 +989,12 @@ export default function App() {
   };
 
   const handleBulkTrash = () => {
-    if (validSelectedBulkIds.length === 0) return;
+    if (bulk.selectedIds.length === 0) return;
     if (!trashPreferences.skipTrashRetentionPrompt) {
-      setPendingBulkTrashIds(validSelectedBulkIds);
+      setPendingBulkTrashIds(bulk.selectedIds);
       return;
     }
-    void executeBulkMoveToTrash(validSelectedBulkIds, notes);
+    void bulk.trashNotes(bulk.selectedIds, notes);
   };
 
   const handleConfirmTrashRetention = async (
@@ -1686,19 +1015,13 @@ export default function App() {
 
     const cleanedNotes = await runTrashMaintenance(notes, days);
     if (bulkTargetIds && bulkTargetIds.length > 0) {
-      await executeBulkMoveToTrash(bulkTargetIds, cleanedNotes);
+      await bulk.trashNotes(bulkTargetIds, cleanedNotes);
       return;
     }
 
     const target = cleanedNotes.find((n) => n.id === targetId);
     if (target && target.trashedAt === null) {
-      const existingTimer = saveTimersRef.current.get(target.id);
-      if (existingTimer) {
-        clearTimeout(existingTimer);
-        saveTimersRef.current.delete(target.id);
-      }
-      const pendingDraft = pendingNotesRef.current.get(target.id) ?? target;
-      pendingNotesRef.current.delete(target.id);
+      const pendingDraft = takePendingDraft(target);
 
       const now = Date.now();
       const updated: Note = {
@@ -1708,9 +1031,7 @@ export default function App() {
       };
       setNotes(cleanedNotes.map((n) => (n.id === updated.id ? updated : n)));
       await saveNote(updated, vaultKeyRef.current);
-      if (pendingNotesRef.current.size === 0) {
-        setSaveState('saved');
-      }
+      markSavedIfIdle();
     } else if (cleanedNotes.length !== notes.length) {
       setNotes(cleanedNotes);
     }
@@ -1749,15 +1070,7 @@ export default function App() {
       if (notebooks[0]) {
         targetNotebookId = notebooks[0].id;
       } else {
-        const now = Date.now();
-        const restoredNb: Notebook = {
-          id: createId('nb'),
-          name: 'General',
-          color: 'slate',
-          icon: 'folder',
-          createdAt: now,
-          updatedAt: now,
-        };
+        const restoredNb = buildNotebook('General');
         await saveNotebook(restoredNb, vaultKeyRef.current);
         setNotebooks((prev) => [...prev, restoredNb]);
         targetNotebookId = restoredNb.id;
@@ -1808,44 +1121,31 @@ export default function App() {
     });
   };
 
-  // Notebook CRUD
   const handleSaveNotebookModal = async (payload: {
     name: string;
     color: NotebookColor;
     icon: NotebookIcon;
   }) => {
-    const now = Date.now();
     if (editingNotebook) {
       const updated: Notebook = {
         ...editingNotebook,
         name: payload.name,
         color: payload.color,
         icon: payload.icon,
-        updatedAt: now,
+        updatedAt: Date.now(),
       };
       setNotebooks((prev) =>
         prev.map((nb) => (nb.id === updated.id ? updated : nb)),
       );
       await saveNotebook(updated, vaultKeyRef.current);
     } else {
-      const created: Notebook = {
-        id: createId('nb'),
-        name: payload.name,
-        color: payload.color,
-        icon: payload.icon,
-        createdAt: now,
-        updatedAt: now,
-      };
+      const created = buildNotebook(payload.name, payload.color, payload.icon);
       setNotebooks((prev) => [...prev, created]);
       setFilter({type: 'notebook', notebookId: created.id});
       await saveNotebook(created, vaultKeyRef.current);
     }
     setNotebookModalOpen(false);
     setEditingNotebook(null);
-  };
-
-  const requestDeleteNotebook = (nb: Notebook) => {
-    setPendingDeleteNotebook(nb);
   };
 
   const handleConfirmDeleteNotebook = async (
@@ -1883,13 +1183,7 @@ export default function App() {
     const trashedAffected: Note[] = [];
     const updatedNotes = effectiveNotes.map((n) => {
       if (n.notebookId === targetNb.id && n.trashedAt === null) {
-        const existingTimer = saveTimersRef.current.get(n.id);
-        if (existingTimer) {
-          clearTimeout(existingTimer);
-          saveTimersRef.current.delete(n.id);
-        }
-        const pendingDraft = pendingNotesRef.current.get(n.id) ?? n;
-        pendingNotesRef.current.delete(n.id);
+        const pendingDraft = takePendingDraft(n);
         const trashed: Note = {
           ...pendingDraft,
           trashedAt: now,
@@ -1910,12 +1204,9 @@ export default function App() {
     if (trashedAffected.length > 0) {
       await saveManyNotes(trashedAffected, vaultKeyRef.current);
     }
-    if (pendingNotesRef.current.size === 0) {
-      setSaveState('saved');
-    }
+    markSavedIfIdle();
   };
 
-  // Symbol recents tracking
   const handleUseSymbol = (char: string) => {
     setRecentSymbols((prev) => {
       const next = [char, ...prev.filter((c) => c !== char)].slice(0, 12);
@@ -1924,8 +1215,9 @@ export default function App() {
     });
   };
 
-  // Security modal handlers
-  const verifyCurrentPassphraseIfEnabled = async (currentPassphrase: string) => {
+  const verifyCurrentPassphraseIfEnabled = async (
+    currentPassphrase: string,
+  ) => {
     if (!security.enabled) return;
     const latestMeta = await getSecurityMeta();
     const saltBytes = base64ToBytes(latestMeta.salt);
@@ -1980,7 +1272,6 @@ export default function App() {
     await saveSecurityMeta(next);
   };
 
-  // Backup restore handlers
   const handleRestoreBackup = async (
     data: BackupData,
     strategy: 'merge' | 'replace',
@@ -2025,7 +1316,6 @@ export default function App() {
     });
   };
 
-  // Install button click
   const handleInstallClick = async () => {
     if (canPromptInstall) {
       const result = await triggerInstall();
@@ -2037,7 +1327,6 @@ export default function App() {
     }
   };
 
-  // Active header label for Note List
   const activeViewLabel = useMemo(() => {
     if (searchQuery.trim()) {
       return `Search: "${searchQuery.trim()}"`;
@@ -2066,10 +1355,27 @@ export default function App() {
     [selectedNote?.plainText],
   );
 
+  const selectFilter = (next: SidebarFilter) => {
+    setFilter(next);
+    setMobilePane('list');
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  };
+
+  const openNote = (noteId: string) => {
+    setSelectedNoteId(noteId);
+    setMobilePane('editor');
+  };
+
+  const handleDropNote = (noteId: string, notebookId: string) => {
+    const dropped = notes.find((n) => n.id === noteId && n.trashedAt === null);
+    if (!dropped || dropped.notebookId === notebookId) return;
+    void handleMoveNoteNotebook(notebookId, true, dropped);
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 text-sm">
-        Opening local workspace…
+        Opening notes…
       </div>
     );
   }
@@ -2086,197 +1392,27 @@ export default function App() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Top Application Header */}
       {!isZenMode && (
-        <header className="no-print h-14 shrink-0 flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              aria-label={
-                sidebarOpen
-                  ? 'Collapse notebooks sidebar'
-                  : 'Expand notebooks sidebar'
-              }
-              title={
-                sidebarOpen
-                  ? 'Collapse notebooks sidebar'
-                  : 'Expand notebooks sidebar'
-              }
-              aria-expanded={sidebarOpen}
-              data-testid="sidebar-toggle-btn"
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
-            >
-              {sidebarOpen ? (
-                <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
-              ) : (
-                <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
-
-            <div className="flex items-center gap-2 min-w-0">
-              <img
-                src={`${import.meta.env.BASE_URL}icon.svg`}
-                alt="Local Note"
-                className="w-7 h-7 rounded-md shrink-0"
-              />
-              <span className="text-sm sm:text-base font-bold tracking-tight whitespace-nowrap truncate">
-                Local Note
-              </span>
-            </div>
-
-            <span className="hidden md:inline-block text-slate-300 dark:text-slate-700">
-              ·
-            </span>
-
-            {/* Live Offline Ready status badge */}
-            <div
-              className="hidden md:flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0"
-              data-testid="offline-status-badge"
-            >
-              {!isOnline ? (
-                <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
-                  <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Offline Mode</span>
-                </span>
-              ) : offlineReady ? (
-                <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Offline Ready</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                  <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Local Storage</span>
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Header Actions */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {security.enabled && (
-              <button
-                type="button"
-                onClick={() => void handleLockVault()}
-                aria-label="Lock Vault Now"
-                title="Lock Vault Now"
-                data-testid="instant-lock-btn"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
-              >
-                <Lock className="w-4 h-4" aria-hidden="true" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setBackupModalOpen(true)}
-              aria-label="Backup"
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
-              title="Encrypted .json Backup & Restore"
-            >
-              <FileJson className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Backup</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSecurityModalOpen(true)}
-              aria-label="Security"
-              className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                security.enabled
-                  ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/70'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-              title="Vault Encryption & Lock Settings"
-            >
-              {security.enabled ? (
-                <ShieldCheck className="w-3.5 h-3.5" />
-              ) : (
-                <Shield className="w-3.5 h-3.5" />
-              )}
-              <span className="hidden sm:inline">Security</span>
-            </button>
-
-            {isInstalled || isAppMode ? (
-              <button
-                type="button"
-                onClick={() => void checkForUpdate()}
-                disabled={
-                  updateStatus === 'checking' ||
-                  updateStatus === 'downloading' ||
-                  updateStatus === 'ready-to-reload' ||
-                  updateStatus === 'applying'
-                }
-                aria-label={
-                  hasWaitingUpdate ? 'Update available — check update' : 'Update'
-                }
-                data-testid="app-update-btn"
-                className="relative inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
-                title={
-                  hasWaitingUpdate
-                    ? 'A new update is waiting — click to review'
-                    : 'Check for app updates'
-                }
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 ${
-                    updateStatus === 'checking' ||
-                    updateStatus === 'downloading' ||
-                    updateStatus === 'applying'
-                      ? 'animate-spin'
-                      : ''
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="hidden sm:inline">
-                  {updateStatus === 'checking' ? 'Checking…' : 'Update'}
-                </span>
-                {hasWaitingUpdate && (
-                  <span
-                    data-testid="update-waiting-dot"
-                    aria-hidden="true"
-                    className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900"
-                  />
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                aria-label="Install App"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
-                title="Install Local Note as an Offline Desktop/Mobile App"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Install App</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={
-                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-              }
-              title={
-                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-              }
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
-          </div>
-        </header>
+        <AppHeader
+          sidebarOpen={sidebarOpen}
+          onToggleSidebar={toggleSidebar}
+          isOnline={isOnline}
+          offlineReady={offlineReady}
+          vaultEnabled={security.enabled}
+          onLock={() => void handleLockVault()}
+          onOpenBackup={() => setBackupModalOpen(true)}
+          onOpenSecurity={() => setSecurityModalOpen(true)}
+          runsAsApp={isInstalled || isAppMode}
+          updateStatus={updateStatus}
+          hasWaitingUpdate={hasWaitingUpdate}
+          onCheckForUpdate={() => void checkForUpdate()}
+          onInstall={() => void handleInstallClick()}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
       )}
 
-      {/* 3-Zone Workspace Body */}
       <div className="flex-1 flex min-h-0 relative">
-        {/* Mobile Backdrop when sidebar open */}
         {!isZenMode && sidebarOpen && (
           <div
             className="no-print md:hidden fixed inset-0 top-14 z-20 bg-slate-950/40"
@@ -2285,605 +1421,71 @@ export default function App() {
           />
         )}
 
-        {/* Zone 1: Left Sidebar (Notebooks & Search) */}
         {!isZenMode && sidebarOpen && (
-          <aside
-            aria-label="Notebooks and Search"
-            className="no-print w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/70 flex flex-col min-h-0 max-md:fixed max-md:inset-y-0 max-md:top-14 max-md:left-0 max-md:z-30 max-md:bg-white max-md:dark:bg-slate-900 max-md:shadow-xl"
-          >
-            {/* Instant Local Search */}
-            <div className="p-3 border-b border-slate-200 dark:border-slate-800">
-              <div className="relative">
-                <Search
-                  className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search notes, H₂O…"
-                  aria-label="Search notes"
-                  className="w-full pl-8 pr-7 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <nav className="flex-1 overflow-y-auto p-2.5 space-y-5">
-              {/* Primary Views */}
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilter({type: 'all'});
-                    setMobilePane('list');
-                    if (window.innerWidth < 768) setSidebarOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    filter.type === 'all'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/60'
-                  }`}
-                >
-                  <span className="truncate">All Notes</span>
-                  <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {activeNotesCount}
-                  </span>
-                </button>
-              </div>
-
-              {/* Notebooks Section */}
-              <div>
-                <div className="flex items-center justify-between px-2 mb-1.5">
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    Notebooks
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingNotebook(null);
-                      setNotebookModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-cyan-700 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/50"
-                    aria-label="Create new notebook"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>New</span>
-                  </button>
-                </div>
-
-                <div className="space-y-1">
-                  {notebooks.map((nb) => {
-                    const isSelected =
-                      filter.type === 'notebook' && filter.notebookId === nb.id;
-                    const isDropTarget = dragOverNotebookId === nb.id;
-                    const colorMeta = getNotebookColorMeta(nb.color);
-                    const count = notebookNoteCounts.get(nb.id) ?? 0;
-
-                    return (
-                      <div
-                        key={nb.id}
-                        data-testid={`sidebar-notebook-${nb.id}`}
-                        onDragOver={(e) => {
-                          if (!Array.from(e.dataTransfer.types).includes(NOTE_DRAG_MIME)) {
-                            return;
-                          }
-                          if (draggingNoteRef.current?.notebookId === nb.id) {
-                            return;
-                          }
-                          e.preventDefault();
-                          e.dataTransfer.dropEffect = 'move';
-                          if (dragOverNotebookId !== nb.id) {
-                            setDragOverNotebookId(nb.id);
-                          }
-                        }}
-                        onDragLeave={(e) => {
-                          if (
-                            !e.currentTarget.contains(
-                              e.relatedTarget as Node | null,
-                            )
-                          ) {
-                            setDragOverNotebookId((curr) =>
-                              curr === nb.id ? null : curr,
-                            );
-                          }
-                        }}
-                        onDrop={(e) => {
-                          const droppedId =
-                            e.dataTransfer.getData(NOTE_DRAG_MIME);
-                          if (!droppedId) return;
-                          e.preventDefault();
-                          setDragOverNotebookId(null);
-                          draggingNoteRef.current = null;
-                          const droppedNote = notes.find(
-                            (n) => n.id === droppedId && n.trashedAt === null,
-                          );
-                          if (!droppedNote || droppedNote.notebookId === nb.id) {
-                            return;
-                          }
-                          void handleMoveNoteNotebook(nb.id, true, droppedNote);
-                        }}
-                        className={`group flex items-center gap-1 rounded-lg pr-1 transition-all ${
-                          isDropTarget
-                            ? 'bg-cyan-50 dark:bg-cyan-950/55 ring-2 ring-cyan-500/80'
-                            : isSelected
-                              ? 'bg-white dark:bg-slate-800 shadow-xs border border-slate-200/80 dark:border-slate-700'
-                              : 'hover:bg-white/70 dark:hover:bg-slate-800/60'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFilter({type: 'notebook', notebookId: nb.id});
-                            setMobilePane('list');
-                            if (window.innerWidth < 768) setSidebarOpen(false);
-                          }}
-                          className="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 text-left text-sm font-medium text-slate-800 dark:text-slate-200"
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <span className={`shrink-0 ${colorMeta.textClass}`}>
-                              <NotebookIconGlyph
-                                icon={nb.icon}
-                                className="w-4 h-4"
-                              />
-                            </span>
-                            <span className="truncate">{nb.name}</span>
-                          </span>
-                          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                            {count}
-                          </span>
-                        </button>
-
-                        <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingNotebook(nb);
-                              setNotebookModalOpen(true);
-                            }}
-                            aria-label={`Rename notebook ${nb.name}`}
-                            title="Rename or customize notebook"
-                            className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => requestDeleteNotebook(nb)}
-                            aria-label={`Delete notebook ${nb.name}`}
-                            title="Delete notebook"
-                            className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Tags Section */}
-              {tagsWithCounts.length > 0 && (
-                <div
-                  data-testid="sidebar-tags-section"
-                  className="pt-2 border-t border-slate-200 dark:border-slate-800"
-                >
-                  <div className="px-2 mb-1.5">
-                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      Tags
-                    </span>
-                  </div>
-                  <div className="space-y-0.5 max-h-48 overflow-y-auto">
-                    {tagsWithCounts.map(({tag, count}) => {
-                      const isSelected =
-                        filter.type === 'tag' && filter.tag === tag;
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => {
-                            setFilter({type: 'tag', tag});
-                            setMobilePane('list');
-                            if (window.innerWidth < 768) setSidebarOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                            isSelected
-                              ? 'bg-white dark:bg-slate-800 text-cyan-800 dark:text-cyan-200 shadow-xs border border-slate-200/80 dark:border-slate-700'
-                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/60'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <Hash
-                              className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="truncate">{tag}</span>
-                          </span>
-                          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                            {count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Trash */}
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => void handleOpenTrashView()}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    filter.type === 'trash'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/60'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    <span>Trash</span>
-                  </span>
-                  <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {trashNotesCount}
-                  </span>
-                </button>
-              </div>
-            </nav>
-
-            <LocalStorageMeter refreshToken={storageRefreshToken} />
-          </aside>
+          <Sidebar
+            notebooks={notebooks}
+            noteCounts={notebookNoteCounts}
+            tagsWithCounts={tagsWithCounts}
+            activeNotesCount={activeNotesCount}
+            trashNotesCount={trashNotesCount}
+            filter={filter}
+            onSelectFilter={selectFilter}
+            onOpenTrash={() => void handleOpenTrashView()}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onCreateNotebook={() => {
+              setEditingNotebook(null);
+              setNotebookModalOpen(true);
+            }}
+            onEditNotebook={(nb) => {
+              setEditingNotebook(nb);
+              setNotebookModalOpen(true);
+            }}
+            onDeleteNotebook={setPendingDeleteNotebook}
+            draggingNoteRef={draggingNoteRef}
+            dragOverNotebookId={dragOverNotebookId}
+            setDragOverNotebookId={setDragOverNotebookId}
+            onDropNote={handleDropNote}
+            storageRefreshToken={storageRefreshToken}
+          />
         )}
 
-        {/* Zone 2: Middle Column (Note List) */}
         {!isZenMode && (
-          <section
-            aria-label="Note list"
-            className={`no-print w-full md:w-72 lg:w-80 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col min-h-0 ${
-              mobilePane === 'editor' ? 'hidden md:flex' : 'flex'
-            }`}
-          >
-            <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {activeViewLabel}
-                </h2>
-                <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                  {visibleNotes.length}{' '}
-                  {visibleNotes.length === 1 ? 'note' : 'notes'}
-                </span>
-              </div>
-
-              {filter.type === 'trash' ? (
-                <div className="space-y-3">
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        Auto-delete after
-                      </span>
-                      <span className="text-[11px] font-mono font-semibold text-cyan-700 dark:text-cyan-300">
-                        {trashPreferences.trashRetentionDays} days
-                      </span>
-                    </div>
-                    <TrashRetentionSlider
-                      value={trashPreferences.trashRetentionDays}
-                      onChange={(days) =>
-                        void handleUpdateTrashRetentionDays(days)
-                      }
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={requestEmptyTrash}
-                    disabled={trashNotesCount === 0}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-sm font-medium hover:bg-rose-100/70 dark:hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span>Empty Trash</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCreateNote()}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-cyan-600 dark:hover:bg-cyan-700 text-white text-sm font-medium transition-colors shadow-xs"
-                  >
-                    <SquarePen className="w-4 h-4" />
-                    <span>+ New Note</span>
-                  </button>
-
-                  <div className="flex items-center gap-1.5">
-                    <div className="relative flex-1 min-w-0">
-                      <ArrowUpDown
-                        className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
-                        aria-hidden="true"
-                      />
-                      <select
-                        aria-label="Sort notes"
-                        data-testid="note-sort-select"
-                        value={sortOrder}
-                        onChange={(e) =>
-                          handleChangeSortOrder(e.target.value as NoteSortOrder)
-                        }
-                        className="w-full h-8 pl-7 pr-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-600/40"
-                      >
-                        {SORT_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <button
-                      type="button"
-                      aria-pressed={selectMode}
-                      aria-label="Toggle select mode"
-                      data-testid="toggle-select-mode"
-                      disabled={visibleNotes.length === 0 && !selectMode}
-                      onClick={() => {
-                        if (selectMode) {
-                          exitSelectMode();
-                        } else {
-                          setSelectMode(true);
-                        }
-                      }}
-                      className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-md border text-xs font-medium transition-colors shrink-0 disabled:opacity-45 disabled:pointer-events-none ${
-                        selectMode
-                          ? 'border-cyan-600 bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-200'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{selectMode ? 'Done' : 'Select'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {selectMode && filter.type !== 'trash' && (
-              <BulkActionBar
-                selectedCount={validSelectedBulkIds.length}
-                totalVisibleCount={
-                  visibleNotes.filter((n) => n.trashedAt === null).length
-                }
-                shouldPin={shouldBulkPin(selectedBulkNotes)}
-                notebooks={notebooks}
-                allTags={allTagNames}
-                onSelectAll={handleSelectAllVisible}
-                onClearSelection={exitSelectMode}
-                onMove={(nbId) => void handleBulkMove(nbId)}
-                onTag={(tag, mode) => void handleBulkTag(tag, mode)}
-                onTogglePin={() => void handleBulkPin()}
-                onExportZip={handleBulkExportZip}
-                onTrash={handleBulkTrash}
-              />
-            )}
-
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
-              {visibleNotes.length === 0 ? (
-                <div className="p-6 text-center">
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    {searchQuery.trim()
-                      ? 'No matching notes'
-                      : filter.type === 'trash'
-                        ? 'Trash is empty'
-                        : 'No notes here yet'}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    {searchQuery.trim()
-                      ? 'Try another chemical formula, keyword, or notebook name.'
-                      : filter.type === 'trash'
-                        ? `Deleted notes are kept for ${trashPreferences.trashRetentionDays} days before permanent erasure.`
-                        : 'Click "+ New Note" above to start writing.'}
-                  </p>
-                </div>
-              ) : (
-                visibleNotes.map((note) => {
-                  const isSelected = note.id === selectedNoteId;
-                  const nb = notebooksById.get(note.notebookId);
-                  const colorMeta = nb ? getNotebookColorMeta(nb.color) : null;
-                  const snippet = getSnippet(note.plainText, searchQuery);
-                  const isPinned = Boolean(note.isPinned);
-                  const displayTitle = note.title.trim() || 'Untitled Note';
-                  const trashCountdown =
-                    note.trashedAt !== null
-                      ? formatTrashCountdown(
-                          note.trashedAt,
-                          trashPreferences.trashRetentionDays,
-                        )
-                      : null;
-                  const noteTags = normalizeTags(note.tags);
-                  const isBulkChecked =
-                    note.trashedAt === null &&
-                    validSelectedBulkIds.includes(note.id);
-
-                  return (
-                    <div
-                      key={note.id}
-                      data-testid={`note-card-${note.id}`}
-                      draggable={note.trashedAt === null && !selectMode}
-                      onDragStart={(e) => {
-                        if (note.trashedAt !== null || selectMode) return;
-                        e.dataTransfer.setData(NOTE_DRAG_MIME, note.id);
-                        e.dataTransfer.effectAllowed = 'move';
-                        draggingNoteRef.current = {
-                          id: note.id,
-                          notebookId: note.notebookId,
-                        };
-                      }}
-                      onDragEnd={() => {
-                        draggingNoteRef.current = null;
-                        setDragOverNotebookId(null);
-                      }}
-                      className={`group relative flex items-stretch transition-colors ${
-                        note.trashedAt === null && !selectMode
-                          ? 'cursor-grab active:cursor-grabbing'
-                          : ''
-                      } ${
-                        isBulkChecked
-                          ? 'bg-cyan-50/90 dark:bg-cyan-950/45'
-                          : isSelected
-                            ? 'bg-cyan-50/70 dark:bg-cyan-950/30'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                      }`}
-                    >
-                      {note.trashedAt === null && (
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={isBulkChecked}
-                          aria-label={`Select "${displayTitle}"`}
-                          data-testid={`select-note-${note.id}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleBulkSelectId(note.id);
-                          }}
-                          className={`flex items-start pt-4 pl-2.5 pr-0.5 transition-opacity shrink-0 ${
-                            selectMode || isBulkChecked
-                              ? 'opacity-100'
-                              : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-                          }`}
-                        >
-                          {isBulkChecked ? (
-                            <CheckSquare
-                              className="w-4 h-4 text-cyan-700 dark:text-cyan-400"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <Square
-                              className="w-4 h-4 text-slate-400 hover:text-cyan-700 dark:hover:text-cyan-400"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (selectMode && note.trashedAt === null) {
-                            toggleBulkSelectId(note.id);
-                            return;
-                          }
-                          setSelectedNoteId(note.id);
-                          setMobilePane('editor');
-                        }}
-                        className={`flex-1 min-w-0 text-left py-3.5 pr-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-600/50 ${
-                          note.trashedAt === null ? 'pl-2' : 'pl-4'
-                        }`}
-                      >
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {displayTitle}
-                          </span>
-                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                            {formatRelativeTime(note.updatedAt)}
-                          </span>
-                        </div>
-
-                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                          {snippet}
-                        </p>
-
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          {isPinned && note.trashedAt === null && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-medium shrink-0">
-                              <Pin className="w-2.5 h-2.5" aria-hidden="true" />
-                              <span>Pinned</span>
-                            </span>
-                          )}
-                          {trashCountdown && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100/80 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-medium shrink-0">
-                              <Clock className="w-2.5 h-2.5" aria-hidden="true" />
-                              <span>{trashCountdown}</span>
-                            </span>
-                          )}
-                          {nb && (
-                            <span className="inline-flex items-center gap-1.5 min-w-0">
-                              <span className={colorMeta?.badgeClass}>
-                                <NotebookIconGlyph
-                                  icon={nb.icon}
-                                  className="w-3 h-3"
-                                />
-                              </span>
-                              <span className="truncate">{nb.name}</span>
-                            </span>
-                          )}
-                          {noteTags.slice(0, 2).map((tag) => (
-                            <span
-                              key={tag}
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium shrink-0"
-                            >
-                              #{tag}
-                            </span>
-                          ))}
-                          {noteTags.length > 2 && (
-                            <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                              +{noteTags.length - 2}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-
-                      {note.trashedAt === null && !selectMode && (
-                        <div className="flex items-start gap-0.5 pt-3 pr-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => void handleTogglePinNote(note)}
-                            aria-label={
-                              isPinned
-                                ? `Unpin "${displayTitle}"`
-                                : `Pin "${displayTitle}"`
-                            }
-                            aria-pressed={isPinned}
-                            title={isPinned ? 'Unpin note' : 'Pin note to top'}
-                            className={`p-1.5 rounded-md transition-all ${
-                              isPinned
-                                ? 'opacity-100 text-amber-600 dark:text-amber-400 hover:bg-amber-100/70 dark:hover:bg-amber-950/50'
-                                : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
-                            }`}
-                          >
-                            <Pin className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              requestDeleteNote(note.id);
-                            }}
-                            aria-label={`Move "${displayTitle}" to Trash`}
-                            title="Move note to Trash"
-                            className="p-1.5 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-all"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </section>
+          <NoteList
+            title={activeViewLabel}
+            hiddenOnMobile={mobilePane === 'editor'}
+            visibleNotes={visibleNotes}
+            selectedNoteId={selectedNoteId}
+            notebooks={notebooks}
+            notebooksById={notebooksById}
+            allTagNames={allTagNames}
+            filter={filter}
+            searchQuery={searchQuery}
+            sortOrder={sortOrder}
+            onSortOrderChange={handleChangeSortOrder}
+            trashNotesCount={trashNotesCount}
+            retentionDays={trashPreferences.trashRetentionDays}
+            onRetentionDaysChange={(days) =>
+              void handleUpdateTrashRetentionDays(days)
+            }
+            onEmptyTrash={requestEmptyTrash}
+            onCreateNote={() => void handleCreateNote()}
+            onOpenNote={openNote}
+            onTogglePin={(note) => void handleTogglePinNote(note)}
+            onTrashNote={requestDeleteNote}
+            onDragStart={(dragged) => {
+              draggingNoteRef.current = dragged;
+            }}
+            onDragEnd={() => {
+              draggingNoteRef.current = null;
+              setDragOverNotebookId(null);
+            }}
+            bulk={bulk}
+            onBulkExport={handleBulkExportZip}
+            onBulkTrash={handleBulkTrash}
+          />
         )}
 
-        {/* Zone 3: Right Main Area (Distraction-Free Editor) */}
         <main
           aria-label="Note editor"
           className={`print-only-root relative flex-1 min-w-0 bg-white dark:bg-slate-950 flex flex-col min-h-0 ${
@@ -2892,297 +1494,29 @@ export default function App() {
         >
           {selectedNote ? (
             <>
-              {/* Editor Top Meta Bar (or Floating Exit Focus Button in Zen Mode) */}
               {!isZenMode ? (
-                <div className="no-print flex flex-wrap items-center justify-between gap-2 px-4 sm:px-8 py-2.5 border-b border-slate-200 dark:border-slate-800">
-                  <div className="flex items-center gap-2 min-w-0 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setMobilePane('list')}
-                      aria-label="Back to note list"
-                      className="md:hidden p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 ml-auto">
-                    {selectedNote.trashedAt === null && (
-                      <button
-                        type="button"
-                        onClick={() => void handleTogglePinNote(selectedNote)}
-                        aria-label={
-                          selectedNote.isPinned ? 'Unpin note' : 'Pin note'
-                        }
-                        aria-pressed={Boolean(selectedNote.isPinned)}
-                        title={
-                          selectedNote.isPinned
-                            ? 'Unpin from top of list'
-                            : 'Pin to top of list'
-                        }
-                        className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                          selectedNote.isPinned
-                            ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <Pin className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">
-                          {selectedNote.isPinned ? 'Pinned' : 'Pin'}
-                        </span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setOutlineOpen((prev) => !prev)}
-                      aria-label="Note outline"
-                      aria-pressed={outlineOpen}
-                      title="Toggle H1 / H2 / H3 note outline"
-                      className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                        outlineOpen
-                          ? 'border-cyan-300 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      <ListTree className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span className="hidden sm:inline">Outline</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsZenMode(true)}
-                      aria-label="Focus Mode"
-                      title="Focus Mode (Ctrl+Shift+F / Cmd+Shift+F)"
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Focus</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={openImportModal}
-                      aria-haspopup="dialog"
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-                    >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Import</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={openExportModal}
-                      aria-haspopup="dialog"
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-                    >
-                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Export</span>
-                    </button>
-
-                    {selectedNote.trashedAt !== null && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleRestoreNote(selectedNote)}
-                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-medium whitespace-nowrap shrink-0"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Restore</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            requestPermanentDeleteNote(selectedNote)
-                          }
-                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium whitespace-nowrap shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete Forever</span>
-                        </button>
-                      </>
-                    )}
-
-                    <div ref={moreMenuRef} className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setMoreMenuOpen((prev) => !prev)}
-                        aria-haspopup="menu"
-                        aria-expanded={moreMenuOpen}
-                        aria-label="More note actions"
-                        title="More note actions"
-                        data-testid="note-more-menu-btn"
-                        className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                          moreMenuOpen
-                            ? 'border-cyan-300 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <MoreHorizontal
-                          className="w-4 h-4"
-                          aria-hidden="true"
-                        />
-                      </button>
-
-                      {moreMenuOpen && (
-                        <div
-                          role="menu"
-                          aria-label="Note actions"
-                          data-testid="note-more-menu"
-                          className="absolute right-0 mt-1.5 w-52 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1 z-30"
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setMoreMenuOpen(false);
-                              void handleCopyNote(selectedNote);
-                            }}
-                            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                          >
-                            <ClipboardCopy
-                              className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400"
-                              aria-hidden="true"
-                            />
-                            <span>Copy Note</span>
-                          </button>
-
-                          {selectedNote.trashedAt === null && (
-                            <>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setMoreMenuOpen(false);
-                                  void handleDuplicateNote(selectedNote);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                              >
-                                <Copy
-                                  className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400"
-                                  aria-hidden="true"
-                                />
-                                <span>Duplicate</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                role="menuitem"
-                                aria-expanded={moveSubmenuOpen}
-                                onClick={() =>
-                                  setMoveSubmenuOpen((prev) => !prev)
-                                }
-                                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                              >
-                                <span className="flex items-center gap-2.5 min-w-0">
-                                  <FolderInput
-                                    className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400"
-                                    aria-hidden="true"
-                                  />
-                                  <span className="truncate">
-                                    Move to Notebook
-                                  </span>
-                                </span>
-                                <span className="text-[10px] text-slate-400">
-                                  {moveSubmenuOpen ? '▾' : '▸'}
-                                </span>
-                              </button>
-
-                              {moveSubmenuOpen && (
-                                <div className="mx-1.5 my-1 rounded-md border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 py-1 max-h-44 overflow-y-auto">
-                                  {notebooks.filter(
-                                    (nb) => nb.id !== selectedNote.notebookId,
-                                  ).length === 0 ? (
-                                    <p className="px-2.5 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                                      No other notebooks yet.
-                                    </p>
-                                  ) : (
-                                    notebooks
-                                      .filter(
-                                        (nb) =>
-                                          nb.id !== selectedNote.notebookId,
-                                      )
-                                      .map((nb) => {
-                                        const colorMeta = getNotebookColorMeta(
-                                          nb.color,
-                                        );
-                                        return (
-                                          <button
-                                            key={nb.id}
-                                            type="button"
-                                            role="menuitem"
-                                            onClick={() => {
-                                              setMoreMenuOpen(false);
-                                              setMoveSubmenuOpen(false);
-                                              void handleMoveNoteNotebook(
-                                                nb.id,
-                                                true,
-                                              );
-                                            }}
-                                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors"
-                                          >
-                                            <span
-                                              className={`shrink-0 ${colorMeta.textClass}`}
-                                            >
-                                              <NotebookIconGlyph
-                                                icon={nb.icon}
-                                                className="w-3.5 h-3.5"
-                                              />
-                                            </span>
-                                            <span className="truncate">
-                                              {nb.name}
-                                            </span>
-                                          </button>
-                                        );
-                                      })
-                                  )}
-                                </div>
-                              )}
-                            </>
-                          )}
-
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setMoreMenuOpen(false);
-                              void handleOpenHistory();
-                            }}
-                            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                          >
-                            <Clock
-                              className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400"
-                              aria-hidden="true"
-                            />
-                            <span>History</span>
-                          </button>
-
-                          {selectedNote.trashedAt === null && (
-                            <>
-                              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setMoreMenuOpen(false);
-                                  requestDeleteNote(selectedNote.id);
-                                }}
-                                aria-label={`Move "${selectedNote.title || 'Untitled Note'}" to Trash`}
-                                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
-                              >
-                                <Trash2
-                                  className="w-3.5 h-3.5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                                <span>Trash</span>
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <EditorToolbar
+                  note={selectedNote}
+                  notebooks={notebooks}
+                  outlineOpen={outlineOpen}
+                  onBack={() => setMobilePane('list')}
+                  onTogglePin={() => void handleTogglePinNote(selectedNote)}
+                  onToggleOutline={() => setOutlineOpen((prev) => !prev)}
+                  onEnterFocus={() => setIsZenMode(true)}
+                  onImport={openImportModal}
+                  onExport={openExportModal}
+                  onRestore={() => void handleRestoreNote(selectedNote)}
+                  onDeleteForever={() =>
+                    requestPermanentDeleteNote(selectedNote)
+                  }
+                  onCopy={() => void handleCopyNote(selectedNote)}
+                  onDuplicate={() => void handleDuplicateNote(selectedNote)}
+                  onMove={(notebookId) =>
+                    void handleMoveNoteNotebook(notebookId, true)
+                  }
+                  onOpenHistory={() => void handleOpenHistory()}
+                  onTrash={() => requestDeleteNote(selectedNote.id)}
+                />
               ) : (
                 <div className="no-print fixed top-3 right-4 z-30">
                   <button
@@ -3194,30 +1528,6 @@ export default function App() {
                   >
                     <Minimize2 className="w-3.5 h-3.5" />
                     <span>Exit Focus</span>
-                  </button>
-                </div>
-              )}
-
-              {importNotice && (
-                <div
-                  role="status"
-                  data-testid="import-notice"
-                  className={`no-print px-4 sm:px-8 py-2 border-b text-xs flex items-center justify-between gap-3 ${
-                    importNotice.type === 'error'
-                      ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-200'
-                      : importNotice.type === 'warning'
-                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-200'
-                        : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-200'
-                  }`}
-                >
-                  <span>{importNotice.message}</span>
-                  <button
-                    type="button"
-                    aria-label="Dismiss import notice"
-                    onClick={() => setImportNotice(null)}
-                    className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
@@ -3235,7 +1545,6 @@ export default function App() {
                 </div>
               )}
 
-              {/* Note Title */}
               <div className="px-6 sm:px-10 pt-5 pb-2">
                 <div
                   className={
@@ -3275,7 +1584,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Rich-Text Editor + optional collapsible Outline (exact same editor instance mounted across Focus Mode & Outline toggles) */}
+              {/* Stays mounted when focus mode or the outline toggles, or undo history is lost */}
               <div className="flex min-h-0 flex-1 overflow-hidden">
                 <RichTextEditor
                   noteId={selectedNote.id}
@@ -3310,7 +1619,7 @@ export default function App() {
                   notebooksById={notebooksById}
                   getNoteLinkInfo={getNoteLinkInfo}
                   onOpenNoteLink={handleOpenNoteLink}
-                  onNotify={showActionToast}
+                  onNotify={showToast}
                 />
                 {!isZenMode && outlineOpen && (
                   <NoteOutlinePanel
@@ -3324,7 +1633,6 @@ export default function App() {
                 )}
               </div>
 
-              {/* Brief action toast (Duplicate / Move to Notebook) */}
               {actionToast && (
                 <div
                   role="status"
@@ -3340,136 +1648,26 @@ export default function App() {
                 </div>
               )}
 
-              {/* Slim Live Editor Status Footer */}
-              <footer className="no-print px-4 sm:px-6 py-1.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-                  {(() => {
-                    const activeStats = editorTextStats ?? wordStats;
-                    return (
-                      <span className="font-mono">
-                        {activeStats.words}{' '}
-                        {activeStats.words === 1 ? 'word' : 'words'}
-                        <span aria-hidden="true" className="mx-1.5">
-                          ·
-                        </span>
-                        {activeStats.chars}{' '}
-                        {activeStats.chars === 1 ? 'char' : 'chars'}
-                      </span>
-                    );
-                  })()}
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
-                    |
-                  </span>
-                  <span data-testid="save-status">
-                    {saveState === 'saving'
-                      ? 'Saving…'
-                      : `Saved locally • ${formatSavedAgo(lastSavedAt ?? selectedNote.updatedAt, nowTick)}`}
-                  </span>
-                  {security.enabled && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="text-slate-300 dark:text-slate-700"
-                      >
-                        |
-                      </span>
-                      <span
-                        title="Local AES-GCM vault encryption is active"
-                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-900/60"
-                      >
-                        <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                        <span>Encrypted</span>
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="Editor reading font size"
-                  className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-0.5 shrink-0"
-                >
-                  {EDITOR_FONT_SIZE_PRESETS.map((preset) => {
-                    const active = editorFontSize === preset.value;
-                    return (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        onClick={() => handleChangeEditorFontSize(preset.value)}
-                        aria-pressed={active}
-                        title={preset.title}
-                        className={`px-2 py-0.5 rounded text-[11px] font-medium leading-tight transition-colors ${
-                          active
-                            ? 'bg-cyan-700 text-white dark:bg-cyan-600'
-                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </footer>
+              <EditorStatusBar
+                stats={editorTextStats ?? wordStats}
+                saving={saveState === 'saving'}
+                savedAt={lastSavedAt ?? selectedNote.updatedAt}
+                now={nowTick}
+                vaultEnabled={security.enabled}
+                fontSize={editorFontSize}
+                onFontSizeChange={handleChangeEditorFontSize}
+              />
             </>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-              <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center mb-4">
-                <FilePlus2 className="w-5 h-5 text-slate-500 dark:text-slate-400" />
-              </div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                {filter.type === 'trash'
-                  ? 'Select a trashed note'
-                  : 'Ready when you are'}
-              </h2>
-              <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400 max-w-sm">
-                {filter.type === 'trash'
-                  ? 'Choose a note from Trash to inspect, restore, or permanently erase it.'
-                  : 'Select an existing note or create a new local note with full chemistry & Unicode support.'}
-              </p>
-              {filter.type !== 'trash' && (
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleCreateNote()}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-cyan-600 dark:hover:bg-cyan-700 text-white text-sm font-medium transition-colors"
-                  >
-                    <FilePlus2 className="w-4 h-4" />
-                    <span>+ New Note</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openImportModal}
-                    aria-haspopup="dialog"
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-                  >
-                    <Download className="w-4 h-4" aria-hidden="true" />
-                    <span>Import</span>
-                  </button>
-                </div>
-              )}
-              {importNotice && (
-                <div
-                  role="status"
-                  data-testid="import-notice"
-                  className="mt-4 max-w-md rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2"
-                >
-                  <span>{importNotice.message}</span>
-                  <button
-                    type="button"
-                    aria-label="Dismiss import notice"
-                    onClick={() => setImportNotice(null)}
-                    className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
+            <EmptyEditor
+              inTrash={filter.type === 'trash'}
+              onCreateNote={() => void handleCreateNote()}
+              onImport={openImportModal}
+            />
           )}
         </main>
       </div>
 
-      {/* Modals & Confirmation Dialog */}
       <NotebookModal
         open={notebookModalOpen}
         editingNotebook={editingNotebook}
@@ -3544,36 +1742,13 @@ export default function App() {
         onIgnore={ignoreUpdate}
         onReloadNow={() => void confirmReloadNow(flushPendingSaves)}
       />
-
-      {showUpdateNotice && (
-        <div
-          role="status"
-          data-testid="app-update-notice"
-          className={`no-print fixed bottom-16 right-4 z-50 max-w-sm flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg transition-all duration-200 ease-out ${
-            updateNoticeFading
-              ? 'opacity-0 translate-y-1 pointer-events-none'
-              : 'opacity-100 translate-y-0'
-          } ${
-            updateStatus === 'up-to-date'
-              ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200'
-              : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/90 text-amber-900 dark:text-amber-200'
-          }`}
-        >
-          {updateStatus === 'up-to-date' ? (
-            <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          ) : (
-            <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          )}
-          <span>{updateMessage}</span>
-          <button
-            type="button"
-            onClick={handleDismissUpdateNotice}
-            aria-label="Dismiss update message"
-            className="ml-1 p-0.5 rounded opacity-70 hover:opacity-100"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
+      {updateNotice.visible && (
+        <UpdateNotice
+          upToDate={updateStatus === 'up-to-date'}
+          message={updateMessage}
+          fading={updateNotice.fading}
+          onDismiss={dismissUpdateNotice}
+        />
       )}
 
       <TrashRetentionModal

@@ -103,8 +103,8 @@ async function getPinnedIndexResponse(cache: Cache): Promise<Response | undefine
 }
 
 /**
- * Snapshots all current app shell assets into pinned-app-cache ONLY when it
- * does not exist or is empty. Never overwrites an existing frozen snapshot.
+ * Fills pinned-app-cache with the current build if it is missing or empty.
+ * Never overwrites an existing snapshot.
  */
 async function snapshotPinnedCacheIfMissing(): Promise<boolean> {
   const hasPinned = await caches.has(PINNED_CACHE_NAME);
@@ -162,7 +162,7 @@ async function snapshotPinnedCacheIfMissing(): Promise<boolean> {
   await cache.put(indexUrl, indexRes.clone());
   await cache.put(scope, indexRes.clone());
 
-  // Snapshot all app shell assets sequentially to be gentle on 8GB-RAM laptops
+  // One at a time to limit memory use
   for (const url of allUrls) {
     if (url === indexUrl || url === scope || url === manifestUrl) continue;
     try {
@@ -194,7 +194,7 @@ async function refreshWebsiteCache(): Promise<void> {
       // Ignore individual asset failures during SW install
     }
   }
-  // Ensure scope root maps cleanly to latest index.html for offline website fallback
+  // The scope root must resolve to index.html when offline
   const indexUrl = getCanonicalIndexUrl(scope);
   const indexRes = await cache.match(indexUrl, {ignoreSearch: true});
   if (indexRes) {
@@ -308,8 +308,8 @@ async function checkForPinnedUpdate(): Promise<{
 }
 
 /**
- * Downloads the new version atomically into a staging map, and ONLY replaces
- * pinned-app-cache once every required core asset downloads cleanly.
+ * Downloads the new version into a staging map and replaces pinned-app-cache
+ * only after every required asset has arrived.
  */
 async function applyPinnedUpdate(extraUrls: readonly string[] = []): Promise<{
   status: 'updated' | 'error';
@@ -387,14 +387,9 @@ async function applyPinnedUpdate(extraUrls: readonly string[] = []): Promise<{
   return {status: 'updated'};
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle Events
-// ---------------------------------------------------------------------------
-
 sw.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      // Always keep website-live-cache warm with the newest build
       await refreshWebsiteCache();
       // Only create pinned-app-cache on first install / if missing
       try {
@@ -410,7 +405,7 @@ sw.addEventListener('install', (event) => {
 sw.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Remove unknown legacy caches while strictly preserving pinned, staging, and website caches
+      // Remove caches left behind by older versions
       const keys = await caches.keys();
       await Promise.all(
         keys
@@ -427,10 +422,7 @@ sw.addEventListener('activate', (event) => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Fetch Routing: Installed App (CacheOnly/CacheFirst) vs Website (NetworkFirst)
-// ---------------------------------------------------------------------------
-
+// The installed app is served from its pinned cache, the website from the network.
 async function isInstalledAppRequest(event: SWFetchEvent): Promise<boolean> {
   const req = event.request;
   if (req.mode === 'navigate') {
@@ -476,7 +468,6 @@ async function handleInstalledAppFetch(request: Request): Promise<Response> {
     return networkRes;
   }
 
-  // Strictly serve from pinned-app-cache first (never hit network for cached files)
   const cachedExact =
     (await cache.match(request)) ??
     (await cache.match(request, {ignoreSearch: true}));
@@ -515,7 +506,7 @@ async function handleWebsiteFetch(request: Request): Promise<Response> {
         (await cache.match(request, {ignoreSearch: true})) ??
         (await cache.match(getCanonicalIndexUrl(scope), {ignoreSearch: true})) ??
         (await cache.match(scope, {ignoreSearch: true})) ??
-        new Response('Offline — please reconnect to load the website.', {
+        new Response('You are offline. Reconnect to load the website.', {
           status: 503,
           headers: {'Content-Type': 'text/plain; charset=utf-8'},
         })
@@ -545,13 +536,13 @@ sw.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Respect zero-network / strict 'self' CSP: ignore cross-origin, blob:, data:
+  // Same-origin requests only
   if (reqUrl.origin !== sw.location.origin) return;
 
-  // Never intercept service worker script itself so manual update checks always see latest sw.js
+  // Update checks must always see the latest sw.js
   if (reqUrl.pathname.endsWith('/sw.js')) return;
 
-  // Never intercept explicit user-initiated update downloads so staging fetches real fresh files from 'self'
+  // Update downloads must come from the network, not the pinned copy
   if (req.headers.get(UPDATE_FETCH_HEADER) === '1') return;
 
   event.respondWith(
@@ -563,10 +554,6 @@ sw.addEventListener('fetch', (event) => {
     })(),
   );
 });
-
-// ---------------------------------------------------------------------------
-// Manual Update Message Channel
-// ---------------------------------------------------------------------------
 
 sw.addEventListener('message', (event) => {
   const data = event.data;

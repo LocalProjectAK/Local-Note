@@ -22,7 +22,7 @@
   }
 }
 
-/* TipTap / ProseMirror scientific & office editor typography */
+/* Editor typography */
 .bn-editor .ProseMirror {
   outline: none;
   min-height: 420px;
@@ -207,7 +207,7 @@
   color: inherit;
 }
 
-/* Scientific / Lab Data Tables */
+/* Tables */
 .bn-editor .ProseMirror .tableWrapper {
   overflow-x: auto;
   margin: 1rem 0;
@@ -290,7 +290,7 @@
   outline: 2px solid rgba(251, 146, 60, 0.85);
 }
 
-/* Offline KaTeX math equations */
+/* Equations */
 .ln-math-equation {
   display: inline-block;
   vertical-align: middle;
@@ -341,7 +341,7 @@
   font-size: 1.05em;
 }
 
-/* Soft pastel text highlights — always crisp dark ink in both Light and Dark Mode */
+/* Highlights keep dark text in both themes */
 .bn-editor .ProseMirror mark {
   color: #111827 !important;
   background-color: #fef08a;
@@ -355,7 +355,7 @@
   color: #111827 !important;
 }
 
-/* Internal local NoteLink inline pill */
+/* Note links */
 .ln-note-link {
   display: inline-flex;
   align-items: center;
@@ -408,7 +408,7 @@
   box-shadow: 0 0 0 2px rgba(8, 145, 178, 0.45);
 }
 
-/* Strikethrough clarity in Light & Dark modes */
+/* Strikethrough */
 .bn-editor .ProseMirror s {
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
@@ -419,7 +419,7 @@
   color: #94a3b8;
 }
 
-/* Collapsible <details>/<summary> section block */
+/* Collapsible sections */
 .bn-editor .ProseMirror .ln-details {
   position: relative;
   margin: 0.9rem 0;
@@ -497,7 +497,7 @@
   display: none;
 }
 
-/* Print / Save PDF stylesheet */
+/* Print */
 @media print {
   @page {
     margin: 16mm;
