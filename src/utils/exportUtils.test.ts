@@ -13,6 +13,7 @@ import {
   htmlToRtf,
   PREVIEW_MAX_BYTES,
   sanitizeFilename,
+  sanitizeHtmlForPreview,
 } from './exportUtils';
 
 test('htmlToMarkdown preserves sub/sup tags, headings, task lists, and tables', () => {
@@ -219,5 +220,67 @@ test('htmlToPlainText excludes img data/URLs while MD, TXT, and RTF preserve tex
   assert.match(rtf, /Equivalence point at pH 7\.00/);
 });
 
+const TRICKY_HTML =
+  '<p>If <strong>p &lt; 0.05 and q &gt; 3</strong>. <strong>Note: </strong>CO<sub>2</sub> <s>gone</s></p>' +
+  '<ul><li><p>one</p><ul><li><p>nested</p></li></ul><p>after nested</p></li><li><p>two</p><p>two again</p></li></ul>' +
+  '<ol start="3"><li><p>third</p></li></ol>' +
+  '<details><summary>Sum</summary><div data-details-content=""><p>hidden one</p><p>hidden two</p></div></details>' +
+  '<table><tr><th><p>H</p></th><th><p>I</p></th></tr><tr><td><p>a</p><p>b</p></td><td><p>1 | 2</p></td></tr></table>';
 
+test('Markdown keeps "<" in bold text, text after nested lists, start numbers and separate paragraphs', () => {
+  assert.equal(
+    htmlToMarkdown(TRICKY_HTML),
+    `If **p < 0.05 and q > 3**. **Note:** CO<sub>2</sub> ~~gone~~
 
+- one
+  - nested
+
+  after nested
+- two
+
+  two again
+
+3. third
+
+**Sum**
+
+hidden one
+
+hidden two
+
+| H | I |
+| --- | --- |
+| a<br>b | 1 \\| 2 |
+`,
+  );
+});
+
+test('plain text and RTF keep the same content apart', () => {
+  const txt = htmlToFormattedPlainText(TRICKY_HTML);
+  assert.match(txt, /p < 0\.05 and q > 3/);
+  assert.match(txt, /• one\n  • nested\n  after nested\n• two\n  two again\n\n3\. third\n\nSum\n\nhidden one/);
+  const rtf = htmlToRtf([
+    {title: 'T', updatedAt: 0, contentHtml: `${TRICKY_HTML}<p><a href="https://example.com">x</a></p>`},
+  ]);
+  assert.match(rtf, /\{\\b p < 0\.05 and q > 3\}/);
+  assert.match(rtf, / after nested\\par/);
+  assert.match(rtf, /3\. third\\par/);
+  assert.match(rtf, / hidden one\\par\n.* hidden two\\par/);
+  assert.match(rtf, /HYPERLINK "https:\/\/example\.com"/);
+});
+
+test('the line under a Markdown title stays a line, not a heading', () => {
+  const md = buildMarkdownExport([{title: 'T', updatedAt: 0, contentHtml: '<p>x</p>'}]);
+  assert.match(md, /\*\n\n---\n\nx\n$/);
+});
+
+test('sanitizeHtmlForPreview removes scripts and handlers but not text that looks like one', () => {
+  const clean = sanitizeHtmlForPreview(
+    '<p>Peak onset = 120 min</p><script>x()</script><img src="a" onerror="x()">' +
+      '<a href="java&#115;cript:x()">l</a><img alt=">" onerror=x()><img src=x \' onerror=x()>',
+  );
+  assert.equal(
+    clean,
+    '<p>Peak onset = 120 min</p><img src="a"><a>l</a><img alt=">">&lt;img src=x \' onerror=x()>',
+  );
+});

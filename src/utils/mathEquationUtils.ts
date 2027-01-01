@@ -1,4 +1,4 @@
-import katex from 'katex';
+import katex, {type KatexOptions} from 'katex';
 
 export type MathEquationDisplay = 'inline' | 'block';
 
@@ -488,7 +488,7 @@ export function parseLatexToBuilderState(
 export function renderLatexToHtml(
   latex: string,
   display: MathEquationDisplay,
-  options?: {output?: 'html' | 'htmlAndMathml'},
+  options?: {output?: KatexOptions['output']},
 ): string {
   const trimmed = latex.trim();
   if (!trimmed) return '';
@@ -503,7 +503,7 @@ export function renderLatexToHtml(
 
 export function renderMathEquationsInHtml(
   html: string,
-  options?: {output?: 'html' | 'htmlAndMathml'},
+  options?: {output?: KatexOptions['output']},
 ): string {
   if (!html || !html.includes('data-math-equation')) return html;
   if (typeof DOMParser === 'undefined') return html;
@@ -512,9 +512,14 @@ export function renderMathEquationsInHtml(
   return doc.body.innerHTML;
 }
 
+/** MathML needs no fonts or CSS, so equations also show in the exported file. */
+export function renderMathForHtmlFile(html: string): string {
+  return renderMathEquationsInHtml(html, {output: 'mathml'});
+}
+
 export function renderMathEquationsInContainer(
   container: HTMLElement,
-  options?: {output?: 'html' | 'htmlAndMathml'},
+  options?: {output?: KatexOptions['output']},
 ): void {
   const nodes = container.querySelectorAll('[data-math-equation]');
   if (nodes.length === 0) return;

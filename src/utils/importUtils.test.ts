@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  decodeTextBytes,
   detectImportFormat,
   groupPdfTextItemsToHtml,
   markdownToHtmlRaw,
@@ -110,4 +111,29 @@ test('markdownToHtmlRaw preserves sub/sup, tables, and converts GFM checklists t
   assert.ok(html.includes('data-type="taskItem" data-checked="true"'));
   assert.ok(html.includes('data-type="taskItem" data-checked="false"'));
   assert.ok(html.includes('<table>'));
+});
+
+test('nested and mixed Markdown checklists keep their levels', () => {
+  const html = markdownToHtmlRaw('- [ ] parent\n  - [x] child\n- bullet\n\n3. three\n').replace(/\n/g, '');
+  const task = (checked: boolean, text: string) =>
+    `<li data-type="taskItem" data-checked="${checked}"><label><input type="checkbox"${checked ? ' checked="checked"' : ''}><span></span></label><div>${text}</div></li>`;
+  assert.equal(
+    html,
+    `<ul data-type="taskList">${task(false, `<p>parent</p><ul data-type="taskList">${task(true, '<p>child</p>')}</ul>`)}</ul>` +
+      '<ul><li><p>bullet</p></li></ul><ol start="3"><li><p>three</p></li></ol>',
+  );
+});
+
+test('parseCsvRows finds semicolons and tabs, also next to decimal commas', () => {
+  assert.deepEqual(parseCsvRows('Name;Value\na;1,5'), [['Name', 'Value'], ['a', '1,5']]);
+  assert.deepEqual(parseCsvRows('1,5;2,5'), [['1,5', '2,5']]);
+  assert.deepEqual(parseCsvRows('a\tb, c'), [['a', 'b, c']]);
+  assert.deepEqual(parseCsvRows('"a;b;c",d\n1,2'), [['a;b;c', 'd'], ['1', '2']]);
+});
+
+test('decodeTextBytes reads UTF-8, UTF-16 and old Windows files', () => {
+  assert.equal(decodeTextBytes(new TextEncoder().encode('café')), 'café');
+  assert.equal(decodeTextBytes(new Uint8Array([0xff, 0xfe, 0xe9, 0x00])), 'é');
+  assert.equal(decodeTextBytes(new Uint8Array([0xfe, 0xff, 0x00, 0xe9])), 'é');
+  assert.equal(decodeTextBytes(new Uint8Array([0x63, 0x61, 0x66, 0xe9])), 'café');
 });

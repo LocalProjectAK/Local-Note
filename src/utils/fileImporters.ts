@@ -1,3 +1,4 @@
+import type {CellObject} from 'xlsx';
 import type {StoredImage} from '../types/notebook';
 import {htmlToPlainText} from './exportUtils';
 import {
@@ -6,6 +7,7 @@ import {
   isSupportedImageType,
 } from './imageUtils';
 import {
+  decodeTextBytes,
   detectImportFormat,
   groupPdfTextItemsToHtml,
   markdownToHtmlRaw,
@@ -139,17 +141,13 @@ async function importWordBuffer(
 async function importSpreadsheetBuffer(
   filename: string,
   format: 'xlsx' | 'xls' | 'csv',
-  data: ArrayBuffer | string,
+  data: ArrayBuffer,
 ): Promise<ImportedNoteDraft> {
   const warnings: string[] = [];
   const baseTitle = stripFileExtension(filename);
 
   if (format === 'csv') {
-    const csvText =
-      typeof data === 'string'
-        ? data
-        : new TextDecoder('utf-8').decode(new Uint8Array(data));
-    const rows = parseCsvRows(csvText);
+    const rows = parseCsvRows(decodeTextBytes(new Uint8Array(data)));
     const tableRes = rowsToEditableTableHtml(rows, {
       maxRows: MAX_IMPORT_TABLE_ROWS,
     });
@@ -168,12 +166,28 @@ async function importSpreadsheetBuffer(
   }
 
   const XLSX = await import('xlsx');
-  const workbook = XLSX.read(data, {type: 'array'});
+  const workbook = XLSX.read(data, {
+    type: 'array',
+    cellNF: true,
+    dateNF: 'yyyy-mm-dd',
+  });
   const htmlBlocks: string[] = [];
 
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) continue;
+    // Excel stores dates and percentages as bare numbers: 2026-03-15 is 46096
+    for (const cell of Object.values(sheet) as CellObject[]) {
+      const format = String(cell?.z ?? '');
+      if (
+        cell?.t === 'n' &&
+        cell.w &&
+        (format.includes('%') || XLSX.SSF.is_date(format))
+      ) {
+        cell.t = 's';
+        cell.v = cell.w.trim();
+      }
+    }
     const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
       header: 1,
       defval: '',
@@ -326,7 +340,7 @@ export async function importSingleFileByBuffer(
   if (format === 'pdf') {
     return importPdfBuffer(filename, bytes);
   }
-  const text = new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+  const text = decodeTextBytes(new Uint8Array(bytes));
   if (format === 'md' || format === 'txt') {
     return importMarkdownOrTextString(filename, format, text);
   }

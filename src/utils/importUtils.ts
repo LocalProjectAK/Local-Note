@@ -1,4 +1,4 @@
-import {marked} from 'marked';
+import {Marked, type Token} from 'marked';
 import {escapeHtml} from './exportUtils';
 
 export type ImportSingleFormat =
@@ -51,10 +51,36 @@ export function shouldSkipZipEntry(entryPath: string, isDir: boolean): boolean {
   return detectImportFormat(base) === null;
 }
 
+/** Old Windows programs and Excel do not always save text as UTF-8. */
+export function decodeTextBytes(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes);
+  }
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes);
+  }
+  try {
+    return new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+/** Excel writes semicolons where the comma is the decimal sign. */
+function detectCsvDelimiter(csvText: string): string {
+  const firstLine = csvText.replace(/"[^"]*"/g, '').trimStart().split(/[\r\n]/, 1)[0];
+  const commas = firstLine.match(/,(?!\d)|(?<!\d),/g)?.length ?? 0;
+  const semicolons = firstLine.split(';').length - 1;
+  const tabs = firstLine.split('\t').length - 1;
+  if (semicolons > commas && semicolons >= tabs) return ';';
+  return tabs > 0 && tabs >= commas ? '\t' : ',';
+}
+
 export function parseCsvRows(csvText: string): string[][] {
   const clean = (csvText || '').replace(/^\uFEFF/, '');
   if (!clean.trim()) return [];
 
+  const delimiter = detectCsvDelimiter(clean);
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -78,7 +104,7 @@ export function parseCsvRows(csvText: string): string[][] {
 
     if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === delimiter) {
       row.push(field);
       field = '';
     } else if (ch === '\r') {
@@ -295,40 +321,47 @@ export function groupPdfTextItemsToHtml(pages: PdfTextItem[][]): {
   return {html, hasText: true};
 }
 
-export function normalizeMarkedTaskLists(html: string): string {
-  // Convert GFM task list items rendered by marked into TipTap taskList/taskItem markup
-  return html.replace(/<ul>([\s\S]*?)<\/ul>/gi, (fullUl, inner: string) => {
-    if (!/<input[^>]*type=["']checkbox["'][^>]*>/i.test(inner)) {
-      return fullUl;
-    }
-    const normalizedItems = inner.replace(
-      /<li>([\s\S]*?)<\/li>/gi,
-      (fullLi, liInner: string) => {
-        const cbMatch = liInner.match(
-          /^(\s*(?:<p>)?)\s*<input\b([^>]*type=["']checkbox["'][^>]*)>\s*/i,
-        );
-        if (!cbMatch) return fullLi;
-        const checked = /\bchecked\b/i.test(cbMatch[2]);
-        const rest = liInner
-          .slice(cbMatch[0].length)
-          .replace(/<\/p>\s*$/i, '')
-          .trim();
-        return `<li data-type="taskItem" data-checked="${checked ? 'true' : 'false'}"><label><input type="checkbox"${checked ? ' checked="checked"' : ''}><span></span></label><div><p>${rest}</p></div></li>`;
-      },
-    );
-    return `<ul data-type="taskList">${normalizedItems}</ul>`;
-  });
-}
+const markdownParser = new Marked({
+  gfm: true,
+  breaks: false,
+  renderer: {
+    // The list renderer below writes TipTap's own checkbox markup
+    checkbox: () => '',
+    list({ordered, start, items}) {
+      let html = '';
+      for (let i = 0; i < items.length; ) {
+        // TipTap cannot mix checkboxes and bullets in one list, so each run is its own list
+        const {task} = items[i];
+        const firstIndex = i;
+        let body = '';
+        for (; i < items.length && items[i].task === task; i++) {
+          const blocks = items[i].tokens.map((token) =>
+            token.type === 'text' ? {...token, type: 'paragraph'} : token,
+          );
+          const content = this.parser.parse(blocks as Token[]).trim();
+          const checked = Boolean(items[i].checked);
+          body += task
+            ? `<li data-type="taskItem" data-checked="${checked}"><label><input type="checkbox"${checked ? ' checked="checked"' : ''}><span></span></label><div>${content}</div></li>`
+            : `<li>${content}</li>`;
+        }
+        if (task) {
+          html += `<ul data-type="taskList">${body}</ul>`;
+        } else if (ordered) {
+          const first = Number(start || 1) + firstIndex;
+          html += `<ol${first === 1 ? '' : ` start="${first}"`}>${body}</ol>`;
+        } else {
+          html += `<ul>${body}</ul>`;
+        }
+      }
+      return html;
+    },
+  },
+});
 
 export function markdownToHtmlRaw(mdText: string): string {
   const clean = (mdText || '').replace(/^\uFEFF/, '');
   if (!clean.trim()) return '<p></p>';
-  const rendered = marked.parse(clean, {
-    gfm: true,
-    breaks: false,
-    async: false,
-  }) as string;
-  return normalizeMarkedTaskLists(rendered);
+  return markdownParser.parse(clean, {async: false});
 }
 
 const FORBIDDEN_ELEMENTS = new Set([
@@ -354,6 +387,13 @@ const FORBIDDEN_ELEMENTS = new Set([
   'canvas',
   'video',
   'audio',
+]);
+
+const SAFE_MATH_ATTRIBUTES = new Set([
+  'data-math-equation',
+  'data-latex',
+  'data-display',
+  'data-fallback',
 ]);
 
 const ALLOWED_SAFE_IMAGE_DATA_URI =
@@ -458,6 +498,18 @@ export function sanitizeHtmlDocument(
           continue;
         }
         if (tag === 'ul' && name === 'data-type' && attr.value === 'taskList') {
+          continue;
+        }
+        if (tag === 'ol' && name === 'start') {
+          continue;
+        }
+        // The app's own blocks, so that an exported note imports unchanged
+        if (
+          (tag === 'span' && SAFE_MATH_ATTRIBUTES.has(name)) ||
+          (tag === 'details' && name === 'open') ||
+          (tag === 'div' && name === 'data-details-content') ||
+          (tag === 'mark' && name === 'data-color')
+        ) {
           continue;
         }
         if (

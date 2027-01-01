@@ -50,3 +50,12 @@ test('buildPrintableTabHtml includes sticky no-print toolbar, white-paper sheet,
   assert.ok(!/https?:\/\//i.test(tabHtml));
   assert.ok(!tabHtml.includes('<script>alert(1)</script>'));
 });
+
+test('print copy unfolds collapsible sections and keeps "$" in titles', () => {
+  const tabHtml = buildPrintableTabHtml(
+    {...sampleSection, title: "Cost $& and $'", contentHtml: '<details><summary>S</summary><p>x</p></details>'},
+    {includeDivider: true, includeMeta: true},
+  );
+  assert.ok(tabHtml.includes('<details open>'));
+  assert.ok(tabHtml.includes("Print Preview: Cost $&amp; and $'</span>"));
+});

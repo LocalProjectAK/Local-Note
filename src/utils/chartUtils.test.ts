@@ -17,6 +17,10 @@ test('parseNumericValue handles commas, currency signs, decimals, negatives, and
   assert.equal(parseNumericValue('-12.5'), -12.5);
   assert.equal(parseNumericValue(''), null);
   assert.equal(parseNumericValue('abc'), null);
+  assert.equal(parseNumericValue('3,5'), 3.5);
+  assert.equal(parseNumericValue('0,1234'), 0.1234);
+  assert.equal(parseNumericValue('1,250'), 1250);
+  assert.equal(parseNumericValue('1,250,000'), 1250000);
 });
 
 test('formatChartValue formats prefix currencies, tight suffixes, and spaced scientific units', () => {

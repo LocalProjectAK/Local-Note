@@ -91,3 +91,11 @@ test('pruneSnapshotsForNote caps at 10 newest snapshots and marks oldest for del
   assert.equal(kept[9].id, 'snap_3');
   assert.deepEqual(deleteIds, ['snap_2', 'snap_1', 'snap_0']);
 });
+
+test('shouldCreateSnapshot waits from when the last version was stored, not from how old its text is', () => {
+  const now = 10_000_000;
+  const old = {...makeSnapshot('s1', now - 86_400_000, 'T', '<p>v1</p>'), updatedAt: now - 1000};
+  const next = {title: 'T', contentHtml: '<p>v2</p>', trashedAt: null};
+  assert.equal(shouldCreateSnapshot(next, [old], now), false);
+  assert.equal(shouldCreateSnapshot(next, [old], now + SNAPSHOT_INTERVAL_MS), true);
+});

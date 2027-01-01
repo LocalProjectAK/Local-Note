@@ -2,6 +2,7 @@ import {
   buildStandaloneHtml,
   DEFAULT_EXPORT_OPTIONS,
   sanitizeHtmlForPreview,
+  unfoldDetails,
   type ExportOptions,
   type HtmlExportSection,
 } from './exportUtils';
@@ -59,7 +60,7 @@ export function buildCleanPrintDocumentHtml(
   section: HtmlExportSection,
   options: Pick<ExportOptions, 'includeDivider' | 'includeMeta'>,
 ): string {
-  const sanitizedHtml = sanitizeHtmlForPreview(section.contentHtml);
+  const sanitizedHtml = unfoldDetails(sanitizeHtmlForPreview(section.contentHtml));
   const hasEquations = sanitizedHtml.includes('data-math-equation');
   const safeSection: HtmlExportSection = {
     ...section,
@@ -96,7 +97,8 @@ export function buildCleanPrintDocumentHtml(
     }
   `;
 
-  return base.replace('</style>', `${extraPrintCss}\n  </style>`);
+  // Functions, because "$" in a plain replacement string has a special meaning
+  return base.replace('</style>', () => `${extraPrintCss}\n  </style>`);
 }
 
 /**
@@ -220,9 +222,9 @@ export function buildPrintableTabHtml(
 </script>`;
 
   return cleanDoc
-    .replace('</style>', `${tabCss}\n  </style>`)
-    .replace('<body>', `<body>\n${toolbarHtml}`)
-    .replace('</body>', `${scriptHtml}\n</body>`);
+    .replace('</style>', () => `${tabCss}\n  </style>`)
+    .replace('<body>', () => `<body>\n${toolbarHtml}`)
+    .replace('</body>', () => `${scriptHtml}\n</body>`);
 }
 
 function safeLabelForHeader(title: string): string {

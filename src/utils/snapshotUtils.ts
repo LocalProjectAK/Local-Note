@@ -35,7 +35,8 @@ export function shouldCreateSnapshot(
   if (!changed) return false;
 
   if (options.force) return true;
-  return now - latest.createdAt >= intervalMs;
+  // createdAt is when that version was written, updatedAt is when it was stored
+  return now - latest.updatedAt >= intervalMs;
 }
 
 export function pruneSnapshotsForNote(

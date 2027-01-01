@@ -12,12 +12,17 @@ export interface SearchFilterOptions {
   sortOrder?: NoteSortOrder;
 }
 
+/** Lower case, with H₂O and H2O treated as the same text. */
+function foldForSearch(text: string): string {
+  return text.normalize('NFKC').toLowerCase();
+}
+
 export function filterAndSortNotes(
   notes: Note[],
   notebooksById: Map<string, Notebook>,
   options: SearchFilterOptions,
 ): Note[] {
-  const query = options.searchQuery.trim().toLowerCase();
+  const query = foldForSearch(options.searchQuery.trim());
   const terms = query ? query.split(/\s+/).filter(Boolean) : [];
   const sortOrder: NoteSortOrder = options.sortOrder ?? 'updated_desc';
 
@@ -44,12 +49,13 @@ export function filterAndSortNotes(
 
     if (terms.length === 0) return true;
 
-    const notebookName =
-      notebooksById.get(note.notebookId)?.name?.toLowerCase() ?? '';
+    const notebookName = notebooksById.get(note.notebookId)?.name ?? '';
     const tagsText = normalizeTags(note.tags)
       .map((t) => `${t} #${t}`)
       .join(' ');
-    const haystack = `${note.title.toLowerCase()}\n${note.plainText.toLowerCase()}\n${notebookName}\n${tagsText}`;
+    const haystack = foldForSearch(
+      `${note.title}\n${note.plainText}\n${notebookName}\n${tagsText}`,
+    );
     return terms.every((term) => haystack.includes(term));
   });
 
@@ -101,10 +107,10 @@ export function getSnippet(
   const normalized = plainText.replace(/\s+/g, ' ').trim();
   if (!normalized) return 'Empty note';
 
-  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const trimmedQuery = foldForSearch(searchQuery.trim());
   if (trimmedQuery) {
     const firstTerm = trimmedQuery.split(/\s+/)[0];
-    const idx = normalized.toLowerCase().indexOf(firstTerm);
+    const idx = foldForSearch(normalized).indexOf(firstTerm);
     if (idx > 32) {
       const start = Math.max(0, idx - 28);
       const slice = normalized.slice(start, start + maxLength);

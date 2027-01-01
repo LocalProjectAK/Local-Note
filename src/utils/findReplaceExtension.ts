@@ -212,7 +212,14 @@ export function replaceCurrentMatch(
   if (!target) return false;
 
   const tr = editor.state.tr.insertText(replacement, target.from, target.to);
-  tr.setMeta(FIND_REPLACE_META, {activeIndex: idx});
+  // Move on past the new text, which may itself match ("cat" replaced by "cats")
+  const end = target.from + replacement.length;
+  const next = collectTextMatchRangesInDoc(
+    tr.doc,
+    current.query,
+    current.caseSensitive,
+  ).findIndex((m) => m.from >= end);
+  tr.setMeta(FIND_REPLACE_META, {activeIndex: Math.max(0, next)});
   editor.view.dispatch(tr);
   return true;
 }

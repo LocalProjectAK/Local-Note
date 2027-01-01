@@ -90,3 +90,9 @@ test('filterAndSortNotes keeps pinned notes at the top of active views', () => {
   );
 });
 
+test('search treats H₂O and H2O as the same text', () => {
+  const note = {id: 'n', notebookId: 'b', title: 'Water', plainText: 'H2O and CO₂', tags: [], isPinned: false, trashedAt: null, createdAt: 1, updatedAt: 1} as unknown as Note;
+  for (const searchQuery of ['H₂O', 'h2o', 'CO2']) {
+    assert.equal(filterAndSortNotes([note], new Map(), {filter: {type: 'all'}, searchQuery}).length, 1);
+  }
+});

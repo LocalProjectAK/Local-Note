@@ -1,5 +1,11 @@
 import type * as DocxModule from 'docx';
-import type {ImageRun, Paragraph, Table, TextRun} from 'docx';
+import type {
+  ImageRun,
+  Paragraph,
+  ParagraphChild,
+  Table,
+  TextRun,
+} from 'docx';
 import type {StoredImage} from '../types/notebook';
 import {
   buildMarkdownExport,
@@ -8,10 +14,23 @@ import {
   downloadBlobFile,
   escapeHtml,
   htmlToRtf,
+  imageLabel,
+  inlineText,
   resolveExportOptions,
+  sanitizeHtmlForPreview,
   type ExportOptions,
   type HtmlExportSection,
 } from './exportUtils';
+import {
+  decodeHtmlEntities,
+  listItems,
+  parseHtml,
+  tableRows,
+  textOf,
+  toBlocks,
+  type HtmlElement,
+  type HtmlNode,
+} from './htmlTree';
 import {
   parseLocalImageId,
   resolveNoteImages,
@@ -21,6 +40,7 @@ import {
 import {
   collectKatexCssFromDocument,
   renderMathEquationsInContainer,
+  renderMathForHtmlFile,
 } from './mathEquationUtils';
 import {
   buildArchiveNoteFilenames,
@@ -36,6 +56,8 @@ interface InlineStyle {
   superScript?: boolean;
   code?: boolean;
   color?: string;
+  /** Background colour as six hex digits. */
+  highlight?: string;
 }
 
 export interface DocxImageAsset {
@@ -65,491 +87,293 @@ function scaleForDocx(width: number, height: number): {width: number; height: nu
 
 function buildDocxImageRun(
   docx: typeof DocxModule,
-  el: Element,
-  docxImagesById?: Map<string, DocxImageAsset>,
+  image: HtmlElement,
+  images?: Map<string, DocxImageAsset>,
 ): ImageRun | TextRun {
   const imageId =
-    el.getAttribute('data-image-id')?.trim() ||
-    parseLocalImageId(el.getAttribute('src')) ||
+    image.attrs['data-image-id']?.trim() ||
+    parseLocalImageId(image.attrs.src ?? null) ||
     '';
-  const asset = imageId ? docxImagesById?.get(imageId) : undefined;
+  const asset = imageId ? images?.get(imageId) : undefined;
   if (asset) {
-    const dims = scaleForDocx(asset.width, asset.height);
     return new docx.ImageRun({
       type: asset.type,
       data: asset.bytes,
-      transformation: {
-        width: dims.width,
-        height: dims.height,
-      },
+      transformation: scaleForDocx(asset.width, asset.height),
     });
   }
-  const alt = el.getAttribute('alt')?.trim();
   return new docx.TextRun({
-    text: alt ? `[Image: ${alt}]` : '[Image]',
+    text: imageLabel(image),
     italics: true,
     color: '64748B',
     font: UNICODE_FONT,
   });
 }
 
-function collectInlineRuns(
+const DOCX_INLINE_STYLES: Record<string, InlineStyle> = {
+  strong: {bold: true},
+  b: {bold: true},
+  em: {italics: true},
+  i: {italics: true},
+  u: {underline: true},
+  s: {strike: true},
+  del: {strike: true},
+  strike: {strike: true},
+  sub: {subScript: true, superScript: false},
+  sup: {superScript: true, subScript: false},
+  code: {code: true},
+};
+
+function buildDocxRuns(
   docx: typeof DocxModule,
-  node: Node,
-  style: InlineStyle = {},
-  docxImagesById?: Map<string, DocxImageAsset>,
-): Array<TextRun | ImageRun> {
-  if (node.nodeType === 3) {
-    const raw = node.textContent ?? '';
-    if (!raw) return [];
-    const text = raw.replace(/\r?\n/g, ' ');
-    if (!text) return [];
-    return [
-      new docx.TextRun({
-        text,
-        bold: style.bold,
-        italics: style.italics,
-        underline: style.underline ? {} : undefined,
-        strike: style.strike,
-        subScript: style.subScript,
-        superScript: style.superScript,
-        font: style.code ? MONO_FONT : UNICODE_FONT,
-        size: style.code ? 20 : undefined,
-        color: style.color,
-      }),
-    ];
-  }
-
-  if (node.nodeType !== 1) return [];
-  const el = node as Element;
-  const tag = el.tagName.toLowerCase();
-
-  if (tag === 'br') {
-    return [new docx.TextRun({break: 1})];
-  }
-  if (tag === 'img') {
-    return [buildDocxImageRun(docx, el, docxImagesById)];
-  }
-  if (tag === 'label' || tag === 'input') {
-    return [];
-  }
-
-  const nextStyle: InlineStyle = {...style};
-  if (tag === 'strong' || tag === 'b') nextStyle.bold = true;
-  else if (tag === 'em' || tag === 'i') nextStyle.italics = true;
-  else if (tag === 'u') nextStyle.underline = true;
-  else if (tag === 's' || tag === 'del' || tag === 'strike') nextStyle.strike = true;
-  else if (tag === 'sub') {
-    nextStyle.subScript = true;
-    nextStyle.superScript = false;
-  } else if (tag === 'sup') {
-    nextStyle.superScript = true;
-    nextStyle.subScript = false;
-  } else if (tag === 'code') {
-    nextStyle.code = true;
-  }
-
-  const runs: Array<TextRun | ImageRun> = [];
-  for (const child of Array.from(el.childNodes)) {
-    runs.push(...collectInlineRuns(docx, child, nextStyle, docxImagesById));
-  }
-  return runs;
-}
-
-function buildListParagraphs(
-  docx: typeof DocxModule,
-  listEl: Element,
-  ordered: boolean,
-  level = 0,
-  docxImagesById?: Map<string, DocxImageAsset>,
-): Paragraph[] {
-  const paragraphs: Paragraph[] = [];
-  let index = 0;
-
-  for (const child of Array.from(listEl.children)) {
-    if (child.tagName.toLowerCase() !== 'li') continue;
-    index++;
-
-    const isTask =
-      child.getAttribute('data-type') === 'taskItem' ||
-      Boolean(
-        child.querySelector(
-          ':scope > label input[type="checkbox"], :scope > input[type="checkbox"]',
-        ),
-      );
-    const checkboxEl = child.querySelector('input[type="checkbox"]');
-    const isChecked =
-      child.getAttribute('data-checked') === 'true' ||
-      Boolean(
-        checkboxEl &&
-          (checkboxEl.hasAttribute('checked') ||
-            (checkboxEl as HTMLInputElement).checked),
-      );
-
-    const ownRuns: Array<TextRun | ImageRun> = [];
-    const nestedLists: Element[] = [];
-
-    for (const liChild of Array.from(child.childNodes)) {
-      if (liChild.nodeType === 1) {
-        const childTag = (liChild as Element).tagName.toLowerCase();
-        if (childTag === 'ul' || childTag === 'ol') {
-          nestedLists.push(liChild as Element);
-          continue;
-        }
-        if (childTag === 'label') {
-          continue;
-        }
-        if (childTag === 'div' || childTag === 'p') {
-          for (const innerNode of Array.from(liChild.childNodes)) {
-            if (
-              innerNode.nodeType === 1 &&
-              ['ul', 'ol'].includes((innerNode as Element).tagName.toLowerCase())
-            ) {
-              nestedLists.push(innerNode as Element);
-            } else {
-              ownRuns.push(
-                ...collectInlineRuns(docx, innerNode, {}, docxImagesById),
-              );
-            }
-          }
-          continue;
-        }
-      }
-      ownRuns.push(...collectInlineRuns(docx, liChild, {}, docxImagesById));
-    }
-
-    if (isTask) {
-      paragraphs.push(
-        new docx.Paragraph({
-          indent: {left: 360 * (level + 1), hanging: 240},
-          spacing: {after: 80},
-          children: [
-            new docx.TextRun({
-              text: isChecked ? '☑ ' : '☐ ',
-              font: UNICODE_FONT,
-            }),
-            ...ownRuns,
-          ],
+  nodes: HtmlNode[],
+  style: InlineStyle,
+  images?: Map<string, DocxImageAsset>,
+): ParagraphChild[] {
+  return nodes.flatMap((node): ParagraphChild[] => {
+    if (typeof node === 'string') {
+      const text = inlineText(node);
+      if (!text) return [];
+      return [
+        new docx.TextRun({
+          text,
+          bold: style.bold,
+          italics: style.italics,
+          underline: style.underline ? {} : undefined,
+          strike: style.strike,
+          subScript: style.subScript,
+          superScript: style.superScript,
+          font: style.code ? MONO_FONT : UNICODE_FONT,
+          size: style.code ? 20 : undefined,
+          color: style.color,
+          shading: style.highlight
+            ? {type: docx.ShadingType.CLEAR, fill: style.highlight, color: 'auto'}
+            : undefined,
         }),
-      );
-    } else if (ordered) {
-      paragraphs.push(
-        new docx.Paragraph({
-          indent: {left: 360 * (level + 1), hanging: 240},
-          spacing: {after: 80},
-          children: [
-            new docx.TextRun({
-              text: `${index}. `,
-              font: UNICODE_FONT,
-            }),
-            ...ownRuns,
-          ],
-        }),
-      );
-    } else {
-      paragraphs.push(
-        new docx.Paragraph({
-          bullet: {level},
-          spacing: {after: 80},
-          children: ownRuns.length > 0 ? ownRuns : [new docx.TextRun('')],
-        }),
-      );
+      ];
     }
+    if (node.tag === 'br') return [new docx.TextRun({break: 1})];
+    if (node.tag === 'img') return [buildDocxImageRun(docx, node, images)];
 
-    for (const nested of nestedLists) {
-      paragraphs.push(
-        ...buildListParagraphs(
-          docx,
-          nested,
-          nested.tagName.toLowerCase() === 'ol',
-          level + 1,
-          docxImagesById,
-        ),
-      );
+    const nextStyle: InlineStyle = {...style, ...DOCX_INLINE_STYLES[node.tag]};
+    if (node.tag === 'mark') {
+      const color = /^#([0-9a-f]{6})$/i.exec(node.attrs['data-color'] ?? '')?.[1];
+      nextStyle.highlight = color ?? 'FEF08A';
     }
-  }
-
-  return paragraphs;
+    const link = decodeHtmlEntities(node.attrs.href ?? '');
+    if (node.tag === 'a' && /^(https?|mailto):/i.test(link)) {
+      return [
+        new docx.ExternalHyperlink({
+          link,
+          children: buildDocxRuns(
+            docx,
+            node.children,
+            {...nextStyle, underline: true, color: '0563C1'},
+            images,
+          ),
+        }),
+      ];
+    }
+    return buildDocxRuns(docx, node.children, nextStyle, images);
+  });
 }
 
 function buildDocxTable(
   docx: typeof DocxModule,
-  tableEl: Element,
-  docxImagesById?: Map<string, DocxImageAsset>,
+  table: HtmlElement,
+  images?: Map<string, DocxImageAsset>,
 ): Table | null {
-  const trList = Array.from(tableEl.querySelectorAll('tr'));
-  if (trList.length === 0) return null;
-
-  const borderDef = {
-    style: docx.BorderStyle.SINGLE,
-    size: 4,
-    color: 'CBD5E1',
-  };
-
-  const rows: InstanceType<typeof docx.TableRow>[] = [];
-  for (const tr of trList) {
-    const cellEls = Array.from(tr.children).filter((el) => {
-      const t = el.tagName.toLowerCase();
-      return t === 'th' || t === 'td';
-    });
-    if (cellEls.length === 0) continue;
-
-    const cells = cellEls.map((cellEl) => {
-      const isHeader = cellEl.tagName.toLowerCase() === 'th';
-      const cellParagraphs: Paragraph[] = [];
-      const blockChildren = Array.from(cellEl.children).filter((c) =>
-        ['p', 'div', 'ul', 'ol'].includes(c.tagName.toLowerCase()),
-      );
-
-      if (blockChildren.length > 0) {
-        for (const block of blockChildren) {
-          const bTag = block.tagName.toLowerCase();
-          if (bTag === 'ul' || bTag === 'ol') {
-            cellParagraphs.push(
-              ...buildListParagraphs(docx, block, bTag === 'ol', 0, docxImagesById),
-            );
-          } else {
-            const runs = collectInlineRuns(
-              docx,
-              block,
-              isHeader ? {bold: true} : {},
-              docxImagesById,
-            );
-            cellParagraphs.push(
-              new docx.Paragraph({
-                spacing: {before: 20, after: 20},
-                children: runs.length > 0 ? runs : [new docx.TextRun('')],
-              }),
-            );
-          }
-        }
-      } else {
-        const runs = collectInlineRuns(
-          docx,
-          cellEl,
-          isHeader ? {bold: true} : {},
-          docxImagesById,
-        );
-        cellParagraphs.push(
-          new docx.Paragraph({
-            spacing: {before: 20, after: 20},
-            children: runs.length > 0 ? runs : [new docx.TextRun('')],
-          }),
-        );
-      }
-
-      return new docx.TableCell({
-        margins: {top: 90, bottom: 90, left: 120, right: 120},
-        borders: {
-          top: borderDef,
-          bottom: borderDef,
-          left: borderDef,
-          right: borderDef,
-        },
-        shading: isHeader
-          ? {type: docx.ShadingType.CLEAR, fill: 'F1F5F9', color: 'auto'}
-          : undefined,
-        children:
-          cellParagraphs.length > 0
-            ? cellParagraphs
-            : [new docx.Paragraph({children: [new docx.TextRun('')]})],
-      });
-    });
-
-    rows.push(
-      new docx.TableRow({
-        children: cells,
-        tableHeader: cellEls.every((c) => c.tagName.toLowerCase() === 'th'),
-      }),
-    );
-  }
-
+  const rows = tableRows(table);
   if (rows.length === 0) return null;
+  const border = {style: docx.BorderStyle.SINGLE, size: 4, color: 'CBD5E1'};
 
   return new docx.Table({
     width: {size: 100, type: docx.WidthType.PERCENTAGE},
-    rows,
+    rows: rows.map(
+      (row) =>
+        new docx.TableRow({
+          tableHeader: row.every((cell) => cell.isHeader),
+          children: row.map(({isHeader, blocks}) => {
+            const children = buildDocxBlocks(docx, blocks, images, {
+              style: isHeader ? {bold: true} : {},
+              spacing: {before: 20, after: 20},
+            });
+            return new docx.TableCell({
+              margins: {top: 90, bottom: 90, left: 120, right: 120},
+              borders: {top: border, bottom: border, left: border, right: border},
+              shading: isHeader
+                ? {type: docx.ShadingType.CLEAR, fill: 'F1F5F9', color: 'auto'}
+                : undefined,
+              children:
+                children.length > 0 ? children : [new docx.Paragraph({})],
+            });
+          }),
+        }),
+    ),
   });
 }
 
-function buildBlocksFromElement(
+interface DocxContext {
+  style?: InlineStyle;
+  spacing?: {before?: number; after: number};
+  /** Indent in twips, which grows inside lists and quotes. */
+  left?: number;
+  inQuote?: boolean;
+  listLevel?: number;
+}
+
+function buildDocxBlocks(
   docx: typeof DocxModule,
-  container: Element,
-  docxImagesById?: Map<string, DocxImageAsset>,
+  blocks: HtmlElement[],
+  images?: Map<string, DocxImageAsset>,
+  context: DocxContext = {},
 ): Array<Paragraph | Table> {
-  const blocks: Array<Paragraph | Table> = [];
+  const {style = {}, left = 0, inQuote = false, listLevel = 0} = context;
+  const spacing = context.spacing ?? {after: 120};
+  const indent = left ? {left} : undefined;
+  const runs = (nodes: HtmlNode[], extra?: InlineStyle) =>
+    buildDocxRuns(docx, nodes, {...style, ...extra}, images);
+  const line = (size: number, color: string) => ({
+    style: docx.BorderStyle.SINGLE,
+    size,
+    color,
+  });
+  const quoteLook = inQuote
+    ? {
+        shading: {type: docx.ShadingType.CLEAR, fill: 'F8FAFC', color: 'auto'},
+        border: {left: line(12, '94A3B8')},
+      }
+    : {};
 
-  for (const node of Array.from(container.childNodes)) {
-    if (node.nodeType === 3) {
-      const txt = (node.textContent ?? '').trim();
-      if (txt) {
-        blocks.push(
+  return blocks.flatMap((block): Array<Paragraph | Table> => {
+    switch (block.tag) {
+      case 'hr':
+        return [
           new docx.Paragraph({
-            spacing: {after: 120},
-            children: [new docx.TextRun({text: txt, font: UNICODE_FONT})],
+            spacing: {before: 120, after: 120},
+            border: {bottom: line(6, 'CBD5E1')},
           }),
-        );
-      }
-      continue;
-    }
-
-    if (node.nodeType !== 1) continue;
-    const el = node as Element;
-    const tag = el.tagName.toLowerCase();
-
-    if (tag === 'img') {
-      blocks.push(
-        new docx.Paragraph({
-          spacing: {before: 100, after: 140},
-          children: [buildDocxImageRun(docx, el, docxImagesById)],
-        }),
-      );
-    } else if (tag === 'h1') {
-      blocks.push(
-        new docx.Paragraph({
-          heading: docx.HeadingLevel.HEADING_1,
-          spacing: {before: 220, after: 100},
-          children: collectInlineRuns(docx, el, {bold: true}, docxImagesById),
-        }),
-      );
-    } else if (tag === 'h2') {
-      blocks.push(
-        new docx.Paragraph({
-          heading: docx.HeadingLevel.HEADING_2,
-          spacing: {before: 180, after: 80},
-          children: collectInlineRuns(docx, el, {bold: true}, docxImagesById),
-        }),
-      );
-    } else if (tag === 'h3') {
-      blocks.push(
-        new docx.Paragraph({
-          heading: docx.HeadingLevel.HEADING_3,
-          spacing: {before: 140, after: 60},
-          children: collectInlineRuns(docx, el, {bold: true}, docxImagesById),
-        }),
-      );
-    } else if (/^h[4-6]$/.test(tag)) {
-      blocks.push(
-        new docx.Paragraph({
-          heading: docx.HeadingLevel.HEADING_4,
-          spacing: {before: 120, after: 60},
-          children: collectInlineRuns(docx, el, {bold: true}, docxImagesById),
-        }),
-      );
-    } else if (tag === 'hr') {
-      blocks.push(
-        new docx.Paragraph({
-          spacing: {before: 120, after: 120},
-          border: {
-            bottom: {style: docx.BorderStyle.SINGLE, size: 6, color: 'CBD5E1'},
-          },
-          children: [],
-        }),
-      );
-    } else if (tag === 'pre') {
-      const codeLines = (el.textContent ?? '').replace(/\n$/, '').split('\n');
-      const codeRuns: TextRun[] = [];
-      codeLines.forEach((line, idx) => {
-        if (idx > 0) codeRuns.push(new docx.TextRun({break: 1}));
-        codeRuns.push(
-          new docx.TextRun({
-            text: line,
-            font: MONO_FONT,
-            size: 19,
-            color: '0F172A',
+        ];
+      case 'img':
+        return [
+          new docx.Paragraph({
+            indent,
+            spacing: {before: 100, after: 140},
+            children: [buildDocxImageRun(docx, block, images)],
           }),
-        );
-      });
-      blocks.push(
-        new docx.Paragraph({
-          spacing: {before: 100, after: 140},
-          indent: {left: 180, right: 180},
-          shading: {type: docx.ShadingType.CLEAR, fill: 'F8FAFC', color: 'auto'},
-          border: {
-            top: {style: docx.BorderStyle.SINGLE, size: 4, color: 'E2E8F0'},
-            bottom: {style: docx.BorderStyle.SINGLE, size: 4, color: 'E2E8F0'},
-            left: {style: docx.BorderStyle.SINGLE, size: 4, color: 'E2E8F0'},
-            right: {style: docx.BorderStyle.SINGLE, size: 4, color: 'E2E8F0'},
-          },
-          children:
-            codeRuns.length > 0
-              ? codeRuns
-              : [new docx.TextRun({text: '', font: MONO_FONT})],
-        }),
-      );
-    } else if (tag === 'blockquote') {
-      const runs = collectInlineRuns(
-        docx,
-        el,
-        {italics: true, color: '334155'},
-        docxImagesById,
-      );
-      blocks.push(
-        new docx.Paragraph({
-          indent: {left: 360},
-          spacing: {before: 100, after: 140},
-          shading: {type: docx.ShadingType.CLEAR, fill: 'F8FAFC', color: 'auto'},
-          border: {
-            left: {style: docx.BorderStyle.SINGLE, size: 12, color: '94A3B8'},
-          },
-          children: runs.length > 0 ? runs : [new docx.TextRun('')],
-        }),
-      );
-    } else if (tag === 'ul' || tag === 'ol') {
-      blocks.push(
-        ...buildListParagraphs(docx, el, tag === 'ol', 0, docxImagesById),
-      );
-    } else if (tag === 'table') {
-      const table = buildDocxTable(docx, el, docxImagesById);
-      if (table) {
-        blocks.push(table);
-        blocks.push(new docx.Paragraph({spacing: {after: 100}, children: []}));
+        ];
+      case 'pre':
+        return [
+          new docx.Paragraph({
+            spacing: {before: 100, after: 140},
+            indent: {left: left + 180, right: 180},
+            shading: {type: docx.ShadingType.CLEAR, fill: 'F8FAFC', color: 'auto'},
+            border: {
+              top: line(4, 'E2E8F0'),
+              bottom: line(4, 'E2E8F0'),
+              left: line(4, 'E2E8F0'),
+              right: line(4, 'E2E8F0'),
+            },
+            children: textOf(block.children)
+              .replace(/\n$/, '')
+              .split('\n')
+              .map(
+                (text, i) =>
+                  new docx.TextRun({
+                    text,
+                    break: i > 0 ? 1 : undefined,
+                    font: MONO_FONT,
+                    size: 19,
+                    color: '0F172A',
+                  }),
+              ),
+          }),
+        ];
+      case 'blockquote':
+        return buildDocxBlocks(docx, toBlocks(block.children), images, {
+          ...context,
+          style: {...style, italics: true, color: '334155'},
+          left: left + 360,
+          inQuote: true,
+        });
+      case 'table': {
+        const table = buildDocxTable(docx, block, images);
+        if (!table) return [];
+        return [table, new docx.Paragraph({spacing: {after: 100}})];
       }
-    } else if (tag === 'p') {
-      const runs = collectInlineRuns(docx, el, {}, docxImagesById);
-      blocks.push(
-        new docx.Paragraph({
-          spacing: {after: 120},
-          children: runs.length > 0 ? runs : [new docx.TextRun('')],
-        }),
-      );
-    } else {
-      const hasBlockChild = Array.from(el.children).some((c) =>
-        [
-          'p',
-          'h1',
-          'h2',
-          'h3',
-          'h4',
-          'h5',
-          'h6',
-          'ul',
-          'ol',
-          'table',
-          'blockquote',
-          'pre',
-          'hr',
-          'img',
-        ].includes(c.tagName.toLowerCase()),
-      );
-      if (hasBlockChild) {
-        blocks.push(...buildBlocksFromElement(docx, el, docxImagesById));
-      } else {
-        const runs = collectInlineRuns(docx, el, {}, docxImagesById);
-        if (runs.length > 0) {
-          blocks.push(new docx.Paragraph({spacing: {after: 120}, children: runs}));
+      case 'ul':
+      case 'ol':
+        return listItems(block).flatMap(({checked, number, blocks: children}) => {
+          const marker =
+            checked !== null
+              ? checked
+                ? '☑ '
+                : '☐ '
+              : block.tag === 'ol'
+                ? `${number}. `
+                : '';
+          const hasOwnText =
+            children.length > 0 && /^(p|h[1-6])$/.test(children[0].tag);
+          const own = hasOwnText ? runs(children[0].children) : [];
+          const inner = {
+            ...context,
+            left: left + 360,
+            listLevel: listLevel + 1,
+            spacing: {after: 80},
+          };
+          return [
+            new docx.Paragraph({
+              ...quoteLook,
+              // Word's built-in bullets have nine levels
+              bullet: marker ? undefined : {level: Math.min(listLevel, 8)},
+              indent: {left: left + 360, hanging: 240},
+              spacing: {after: 80},
+              children: marker
+                ? [new docx.TextRun({text: marker, font: UNICODE_FONT}), ...own]
+                : own,
+            }),
+            ...buildDocxBlocks(
+              docx,
+              hasOwnText ? children.slice(1) : children,
+              images,
+              inner,
+            ),
+          ];
+        });
+      default: {
+        const level = Number(/^h([1-6])$/.exec(block.tag)?.[1] ?? 0);
+        if (level) {
+          const {HEADING_1, HEADING_2, HEADING_3, HEADING_4} = docx.HeadingLevel;
+          return [
+            new docx.Paragraph({
+              ...quoteLook,
+              heading:
+                [HEADING_1, HEADING_2, HEADING_3][level - 1] ?? HEADING_4,
+              indent,
+              spacing: {
+                before: [220, 180, 140][level - 1] ?? 120,
+                after: [100, 80][level - 1] ?? 60,
+              },
+              children: runs(block.children, {bold: true}),
+            }),
+          ];
         }
+        return [
+          new docx.Paragraph({
+            ...quoteLook,
+            indent,
+            spacing,
+            children: runs(block.children),
+          }),
+        ];
       }
     }
-  }
-
-  return blocks;
+  });
 }
 
 export function buildDocxDocument(
   docx: typeof DocxModule,
   sections: HtmlExportSection[],
-  parseHtml: (html: string) => Document,
   options?: Partial<ExportOptions>,
   docxImagesById?: Map<string, DocxImageAsset>,
 ): InstanceType<typeof docx.Document> {
@@ -627,12 +451,13 @@ export function buildDocxDocument(
       );
     }
 
-    const parsed = parseHtml(sec.contentHtml || '<p></p>');
-    if (parsed?.body) {
-      children.push(
-        ...buildBlocksFromElement(docx, parsed.body, docxImagesById),
-      );
-    }
+    children.push(
+      ...buildDocxBlocks(
+        docx,
+        toBlocks(parseHtml(sec.contentHtml || '')),
+        docxImagesById,
+      ),
+    );
   });
 
   return new docx.Document({
@@ -743,14 +568,7 @@ export async function generateDocxBlob(
   }
 
   const docx = await import('docx');
-  const parser = new DOMParser();
-  const doc = buildDocxDocument(
-    docx,
-    sections,
-    (html) => parser.parseFromString(html, 'text/html'),
-    options,
-    docxImagesById,
-  );
+  const doc = buildDocxDocument(docx, sections, options, docxImagesById);
   return docx.Packer.toBlob(doc);
 }
 
@@ -823,7 +641,7 @@ export async function exportNotebookToZip({
         entryName,
         buildStandaloneHtml(
           noteTitle,
-          [{...sec, contentHtml: resolvedHtml}],
+          [{...sec, contentHtml: renderMathForHtmlFile(resolvedHtml)}],
           singleOpts,
         ),
       );
@@ -844,6 +662,9 @@ export async function exportNotebookToZip({
   });
   downloadBlobFile(filename, zipBlob);
 }
+
+const PDF_SCALE = 2;
+const PDF_PAGES_PER_CANVAS = 4;
 
 const PDF_SCOPED_CSS = `
 #localnote-pdf-render-root,
@@ -914,6 +735,9 @@ const PDF_SCOPED_CSS = `
 }
 #localnote-pdf-render-root .pdf-body img {
   max-width: 100%;
+  /* A phone screenshot has to fit on one page */
+  max-height: 1000px;
+  width: auto;
   height: auto;
   border-radius: 6px;
   margin: 8px 0;
@@ -990,6 +814,9 @@ const PDF_SCOPED_CSS = `
   gap: 8px;
   margin: 4px 0;
 }
+#localnote-pdf-render-root .pdf-body ul[data-type="taskList"] li > div > p {
+  margin: 0;
+}
 #localnote-pdf-render-root .pdf-body .pdf-task-box {
   display: inline-block;
   width: 16px;
@@ -1015,6 +842,15 @@ const PDF_SCOPED_CSS = `
 #localnote-pdf-render-root .pdf-body th {
   background-color: #f3f4f6;
   font-weight: 600;
+}
+#localnote-pdf-render-root .pdf-body summary {
+  display: block;
+  margin: 7px 0;
+  font-weight: 600;
+}
+/* html2canvas measures fonts with this image; as a block it puts underlines in the wrong place */
+body > div > img[width="1"][height="1"] {
+  display: inline !important;
 }
 #localnote-pdf-render-root .pdf-body hr {
   border: 0;
@@ -1078,9 +914,127 @@ function renderPdfSectionHtml(
         <h1 class="pdf-title">${safeTitle}</h1>
         ${metaHtml}
       </header>
-      <div class="pdf-body">${sec.contentHtml || '<p></p>'}</div>
+      <div class="pdf-body">${sanitizeHtmlForPreview(sec.contentHtml) || '<p></p>'}</div>
     </article>
   `;
+}
+
+export interface VerticalBox {
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Where each page starts, so that no line of text or picture is cut in two.
+ * Something taller than half a page may still be cut, or pages would stay empty.
+ */
+export function choosePageStarts(
+  boxes: VerticalBox[],
+  totalHeight: number,
+  pageHeight: number,
+): number[] {
+  const starts = [0];
+  for (;;) {
+    const start = starts[starts.length - 1];
+    const limit = start + pageHeight;
+    if (limit >= totalHeight) return starts;
+    let end = limit;
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const {top, bottom} of boxes) {
+        if (top < end && bottom > end && top > start + pageHeight / 2) {
+          end = top;
+          moved = true;
+        }
+      }
+    }
+    starts.push(end);
+  }
+}
+
+function measureUnbreakableBoxes(container: HTMLElement): VerticalBox[] {
+  const offset = container.getBoundingClientRect().top;
+  const boxes: VerticalBox[] = [];
+  const add = (rect: DOMRect, extraBelow = 0) =>
+    boxes.push({
+      // Rounded inwards, or table rows that touch would count as overlapping
+      top: Math.ceil(rect.top - offset),
+      bottom: Math.floor(rect.bottom - offset) + extraBelow,
+    });
+
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  while (walker.nextNode()) {
+    range.selectNodeContents(walker.currentNode);
+    // One rectangle for each line of text
+    for (const rect of Array.from(range.getClientRects())) add(rect);
+  }
+  for (const el of Array.from(
+    container.querySelectorAll('img, tr, .ln-math-equation'),
+  )) {
+    add(el.getBoundingClientRect());
+  }
+  // A heading should not be the last thing on a page
+  for (const el of Array.from(container.querySelectorAll('h1, h2, h3'))) {
+    add(el.getBoundingClientRect(), 40);
+  }
+  return boxes;
+}
+
+/** Keeps column widths when rows are removed, so that long tables can be drawn in parts. */
+function makeTablesSplittable(container: HTMLElement): void {
+  const tables = container.querySelectorAll<HTMLTableElement>('.pdf-body > table');
+  for (const table of Array.from(tables)) {
+    if (table.querySelector('[colspan]:not([colspan="1"]), [rowspan]:not([rowspan="1"])')) {
+      continue;
+    }
+    const widths = Array.from(table.rows[0]?.cells ?? [], (cell) => cell.offsetWidth);
+    table.querySelector('colgroup')?.remove();
+    const columns = document.createElement('colgroup');
+    for (const width of widths) {
+      const column = document.createElement('col');
+      column.style.width = `${width}px`;
+      columns.append(column);
+    }
+    table.prepend(columns);
+    table.style.tableLayout = 'fixed';
+    table.dataset.splittable = '';
+  }
+}
+
+/**
+ * Removes the blocks outside the pages being drawn, because html2canvas reads
+ * every word of the note again for each canvas. What is left keeps its place.
+ */
+function keepOnlyVisibleBlocks(
+  container: HTMLElement,
+  clone: HTMLElement,
+  from: number,
+  to: number,
+): void {
+  const selector =
+    '.pdf-header, .pdf-body > :not([data-splittable]), .pdf-body > [data-splittable] tr';
+  const offset = container.getBoundingClientRect().top;
+  const cloned = Array.from(clone.querySelectorAll(selector));
+  let firstKept: {block: Element; top: number} | null = null;
+  Array.from(container.querySelectorAll(selector)).forEach((block, i) => {
+    const rect = block.getBoundingClientRect();
+    if (rect.bottom - offset < from || rect.top - offset > to) {
+      cloned[i].remove();
+    } else {
+      firstKept ??= {block: cloned[i], top: rect.top - offset};
+    }
+  });
+  const kept = firstKept as {block: Element; top: number} | null;
+  if (!kept) return;
+  const spacer = clone.ownerDocument.createElement('div');
+  kept.block.closest('.pdf-header, .pdf-body > *')?.before(spacer);
+  const currentTop = () =>
+    kept.block.getBoundingClientRect().top - clone.getBoundingClientRect().top;
+  const height = kept.top - currentTop();
+  spacer.style.height = `${height}px`;
+  // Margins that no longer touch can move it a little
+  spacer.style.height = `${height + kept.top - currentTop()}px`;
 }
 
 export async function exportToPdf(
@@ -1162,91 +1116,75 @@ export async function exportToPdf(
       if (hasEquations) {
         renderMathEquationsInContainer(container, {output: 'html'});
       }
+      for (const details of Array.from(container.querySelectorAll('details'))) {
+        details.open = true;
+      }
       normalizeTaskCheckboxesForPdf(container);
       await waitForImagesInContainer(container);
+      makeTablesSplittable(container);
 
-      const canvas = await html2canvas(container, {
-        backgroundColor: '#ffffff',
-        scale: 2,
-        useCORS: false,
-        logging: false,
-        onclone: (clonedDoc) => {
-          const styles = clonedDoc.querySelectorAll(
-            'style:not([data-localnote-pdf-style="true"]), link[rel="stylesheet"]',
-          );
-          for (const node of Array.from(styles)) {
-            node.remove();
-          }
-          clonedDoc.documentElement.classList.remove('dark');
-          clonedDoc.body.style.backgroundColor = '#ffffff';
-          clonedDoc.body.style.color = '#111827';
-          clonedDoc.body.style.margin = '0';
-        },
-      });
+      const totalHeight = Math.ceil(container.getBoundingClientRect().height);
+      const pxPerMm = container.offsetWidth / contentWidthMm;
+      const pageHeight = Math.floor(contentHeightMm * pxPerMm);
+      const pageStarts = choosePageStarts(
+        measureUnbreakableBoxes(container),
+        totalHeight,
+        pageHeight,
+      );
 
-      try {
-        const pxPerMm = canvas.width / contentWidthMm;
-        const pageSliceHeightPx = Math.max(
-          1,
-          Math.floor(contentHeightMm * pxPerMm),
-        );
-
-        let offsetPx = 0;
-        while (
-          offsetPx < canvas.height ||
-          (offsetPx === 0 && canvas.height === 0)
-        ) {
-          if (!isFirstPdfPage) {
-            pdf.addPage();
-          }
-          isFirstPdfPage = false;
-
-          const sliceHeightPx = Math.min(
-            pageSliceHeightPx,
-            canvas.height - offsetPx,
-          );
-          const sliceCanvas = document.createElement('canvas');
-          sliceCanvas.width = canvas.width;
-          sliceCanvas.height = Math.max(1, sliceHeightPx);
-
-          const ctx = sliceCanvas.getContext('2d');
-          if (ctx) {
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
-            ctx.drawImage(
-              canvas,
-              0,
-              offsetPx,
-              canvas.width,
-              sliceHeightPx,
-              0,
-              0,
-              canvas.width,
-              sliceHeightPx,
+      // Browsers return a blank canvas above a maximum size, so draw a few pages at a time
+      for (let first = 0; first < pageStarts.length; first += PDF_PAGES_PER_CANVAS) {
+        const chunkStarts = pageStarts.slice(first, first + PDF_PAGES_PER_CANVAS);
+        const chunkEnd = pageStarts[first + PDF_PAGES_PER_CANVAS] ?? totalHeight;
+        const canvas = await html2canvas(container, {
+          backgroundColor: '#ffffff',
+          scale: PDF_SCALE,
+          y: chunkStarts[0],
+          height: chunkEnd - chunkStarts[0],
+          useCORS: false,
+          logging: false,
+          onclone: (clonedDoc, clone) => {
+            const styles = clonedDoc.querySelectorAll(
+              'style:not([data-localnote-pdf-style="true"]), link[rel="stylesheet"]',
             );
-          }
+            for (const node of Array.from(styles)) {
+              node.remove();
+            }
+            clonedDoc.documentElement.classList.remove('dark');
+            clonedDoc.body.style.backgroundColor = '#ffffff';
+            clonedDoc.body.style.color = '#111827';
+            clonedDoc.body.style.margin = '0';
+            keepOnlyVisibleBlocks(container, clone, chunkStarts[0], chunkEnd);
+          },
+        });
 
-          const imgData = sliceCanvas.toDataURL('image/png');
-          const sliceHeightMm = sliceHeightPx / pxPerMm;
+        chunkStarts.forEach((start, i) => {
+          const height = (chunkStarts[i + 1] ?? chunkEnd) - start;
+          const pageCanvas = document.createElement('canvas');
+          pageCanvas.width = canvas.width;
+          pageCanvas.height = Math.max(1, height * PDF_SCALE);
+          const ctx = pageCanvas.getContext('2d');
+          if (!ctx) throw new Error('This browser could not draw the PDF.');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+          ctx.drawImage(canvas, 0, -(start - chunkStarts[0]) * PDF_SCALE);
+
+          if (!isFirstPdfPage) pdf.addPage();
+          isFirstPdfPage = false;
           pdf.addImage(
-            imgData,
-            'PNG',
+            // jsPDF compresses a PNG again, which takes about a second a page
+            pageCanvas.toDataURL('image/jpeg', 0.85),
+            'JPEG',
             marginMm,
             marginMm,
             contentWidthMm,
-            sliceHeightMm,
+            height / pxPerMm,
             undefined,
             'FAST',
           );
-
-          sliceCanvas.width = 0;
-          sliceCanvas.height = 0;
-          offsetPx += sliceHeightPx;
-          if (sliceHeightPx === 0) break;
-        }
-      } finally {
+          pageCanvas.width = 0;
+        });
         canvas.width = 0;
-        canvas.height = 0;
       }
     }
 

@@ -40,7 +40,11 @@ export function createDefaultChartRows(): ChartDataRow[] {
 }
 
 export function parseNumericValue(raw: string): number | null {
-  const cleaned = raw.trim().replace(/,/g, '').replace(/^[$€£]\s*/, '');
+  let cleaned = raw.trim().replace(/^[$€£]\s*/, '');
+  // "3,5" is a decimal comma in much of Europe; "1,250" stays a thousands comma
+  cleaned = /^[-+]?\d*,(\d{1,2}|\d{4,})$/.test(cleaned)
+    ? cleaned.replace(',', '.')
+    : cleaned.replace(/,/g, '');
   if (!cleaned) return null;
   const num = Number(cleaned);
   if (!Number.isFinite(num)) return null;
