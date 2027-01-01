@@ -84,7 +84,7 @@ export default defineConfig(() => {
           name: 'Local Note',
           short_name: 'Local Note',
           description:
-            'Fast, 100% offline-first, AES-GCM encrypted local notebook for office staff, chemists, and scientists.',
+            'Notes that stay on your device. Works offline, with optional passphrase encryption and tools for lab work.',
           theme_color: '#0f172a',
           background_color: '#f8fafc',
           display: 'standalone',
@@ -192,10 +192,6 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
-    },
-    server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };
 });
